@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-/A3llMWIEVqna8wjwdyoHZQubPa1wRBnDL7uDyXvCBQ=';
+               'sha256-w5Q4zj4p4ut/P7Jlm4OK3pdJwhP57SZ/shsvtWsNhtc=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4038,7 +4038,10 @@ function isProductionHost(hostname) {
   /* A blocked agent: the badge goes grey; its row keeps an Allow button. */
   .bridge-agent[data-agent-state="blocked"] .settings-badge { background: var(--text-muted); }
   .bridge-agent .settings-identity { flex: 1; min-width: 0; }
-  .bridge-agent .bridge-agent-action { flex-shrink: 0; margin-left: auto; }
+  /* The name is shown whole: a long one wraps rather than being cut. */
+  .bridge-agent .settings-name { white-space: normal; overflow-wrap: anywhere; }
+  /* Allowed or blocked is a switch, so the name and its state keep the width. */
+  .bridge-agent .switch { flex-shrink: 0; margin-left: auto; }
   /* How many of that agent are connected, from two up: a count on the badge's
      corner, ringed in the panel colour so it reads as sitting on top. */
   .bridge-agent .settings-badge { position: relative; }
@@ -7931,6 +7934,21 @@ function uiButton({ label = '', icon = null, variant = '', className = '', title
   if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
   if (onClick) btn.addEventListener('click', onClick);
   return btn;
+}
+
+// The on/off switch (`.switch`), as the static Settings markup writes it.
+function uiSwitch({ checked = false, title = '', ariaLabel = '' } = {}) {
+  const sw = document.createElement('button');
+  sw.type = 'button';
+  sw.className = 'switch';
+  sw.setAttribute('role', 'switch');
+  sw.setAttribute('aria-checked', checked ? 'true' : 'false');
+  if (title) sw.title = title;
+  if (ariaLabel) sw.setAttribute('aria-label', ariaLabel);
+  const thumb = document.createElement('span');
+  thumb.className = 'switch-thumb';
+  sw.appendChild(thumb);
+  return sw;
 }
 
 // The chip (`.qab-pill` on the button): an optional colour dot, then the label.
@@ -13007,14 +13025,15 @@ const TRANSLATIONS = {
     'bridge.agent.blocked':       'Blocked',
     'bridge.agent.block':         'Block',
     'bridge.agent.allow':         'Allow',
+    'bridge.agent.allowNamed':    'Allow {name}',
     'bridge.ask.title':           'Allow {client}?',
     'bridge.ask.body':            '{client} wants to read and change your weeks on {site}.',
     'bridge.ask.later':           'Not now',
     'bridge.agent.old':           "Update its Zenit Week server",
-    'bridge.agent.connectedVersion': 'Connected - server {version}',
-    'bridge.agent.behind':        'Connected - server {version}, {latest} is out',
-    'bridge.agent.behindUnknown': 'Connected - older server, {latest} is out',
-    'bridge.agent.ahead':         'Connected - server {version}, newer than this app: reload Zenit Week',
+    'bridge.agent.connectedVersion': 'Server {version}',
+    'bridge.agent.behind':        'Server {version}, {latest} is out',
+    'bridge.agent.behindUnknown': 'Older server, {latest} is out',
+    'bridge.agent.ahead':         'Server {version}, newer than this app: reload Zenit Week',
     'bridge.toast.update':        'A new Zenit Week server for your agent is out ({version}) - restart your agent app, or download the new extension for Claude Desktop in Settings > AI.',
     'bridge.toast.update-npx':    'A new Zenit Week server for your agent is out ({version}) - restart your agent app to update.',
     'bridge.toast.update-mcpb':   'A new Zenit Week extension is out ({version}) - download it in Settings > AI and open it.',
@@ -13554,14 +13573,15 @@ const TRANSLATIONS = {
     'bridge.agent.blocked':       'Zablokováno',
     'bridge.agent.block':         'Zablokovat',
     'bridge.agent.allow':         'Povolit',
+    'bridge.agent.allowNamed':    'Povolit {name}',
     'bridge.ask.title':           'Povolit {client}?',
     'bridge.ask.body':            '{client} chce číst a měnit tvé týdny na {site}.',
     'bridge.ask.later':           'Teď ne',
     'bridge.agent.old':           'Aktualizuj jeho Zenit Week server',
-    'bridge.agent.connectedVersion': 'Připojeno - server {version}',
-    'bridge.agent.behind':        'Připojeno - server {version}, vyšla verze {latest}',
-    'bridge.agent.behindUnknown': 'Připojeno - starší server, vyšla verze {latest}',
-    'bridge.agent.ahead':         'Připojeno - server {version}, novější než aplikace: obnov Zenit Week',
+    'bridge.agent.connectedVersion': 'Server {version}',
+    'bridge.agent.behind':        'Server {version}, vyšla verze {latest}',
+    'bridge.agent.behindUnknown': 'Starší server, vyšla verze {latest}',
+    'bridge.agent.ahead':         'Server {version}, novější než aplikace: obnov Zenit Week',
     'bridge.toast.update':        'Vyšel nový Zenit Week server pro tvého agenta ({version}) - restartuj aplikaci agenta, nebo v Nastavení > AI stáhni nové rozšíření pro Claude Desktop.',
     'bridge.toast.update-npx':    'Vyšel nový Zenit Week server pro tvého agenta ({version}) - restartuj aplikaci agenta a aktualizuje se.',
     'bridge.toast.update-mcpb':   'Vyšlo nové rozšíření Zenit Week ({version}) - stáhni ho v Nastavení > AI a otevři.',
@@ -29499,15 +29519,18 @@ function renderBridgeStatus() {
     identity.appendChild(st);
     row.appendChild(badge);
     row.appendChild(identity);
-    // Block a connected agent, let a blocked one back in.
+    // A switch per agent: on = allowed, off = blocked. Flipping a connected
+    // agent off blocks it; flipping a blocked one on lets it back in.
     if (agentState === 'connected' || agentState === 'blocked') {
-      const act = uiButton({
-        label: t(agentState === 'connected' ? 'bridge.agent.block' : 'bridge.agent.allow'),
-        className: 'bridge-agent-action',
+      const allowed = agentState === 'connected';
+      const sw = uiSwitch({
+        checked: allowed,
+        title: t(allowed ? 'bridge.agent.block' : 'bridge.agent.allow'),
+        ariaLabel: t('bridge.agent.allowNamed', { name: label }),
       });
-      act.dataset.agentAction = agentState === 'connected' ? 'block' : 'allow';
-      act.dataset.agentName = agentName;
-      row.appendChild(act);
+      sw.dataset.agentAction = allowed ? 'block' : 'allow';
+      sw.dataset.agentName = agentName;
+      row.appendChild(sw);
     }
     return row;
   });
