@@ -1169,14 +1169,20 @@ describe('vision', () => {
 
 describe('agent add commands follow the site', () => {
   const base = 'claude mcp add --scope user zenit-week -- npx -y zenit-week-mcp@1';
+  const once = `claude mcp get zenit-week >/dev/null 2>&1 || ${base}`;
   test.each(['https://zenitweek.com', 'https://www.zenitweek.com', 'http://localhost:8080', 'http://127.0.0.1:5000'])(
-    'built-in site %s copies the plain command', o => expect(bridgeAddCmd('claude-code', o)).toBe(base));
-  test('a tunnel adds its own site first', () => {
-    expect(bridgeAddCmd('claude-code', 'https://abc.ngrok-free.dev'))
+    'built-in site %s adds Claude Code only when it is missing', o => expect(bridgeAddCmd('claude-code', o, false)).toBe(once));
+  test('on Windows Claude Code gets the plain command (PowerShell 5 has no ||)', () => {
+    expect(bridgeAddCmd('claude-code', 'https://zenitweek.com', true)).toBe(base);
+    expect(bridgeAddCmd('claude-code', 'https://abc.ngrok-free.dev', true))
       .toBe(`npx -y zenit-week-mcp@1 origins add https://abc.ngrok-free.dev && ${base}`);
   });
+  test('a tunnel adds its own site after the agent is in place', () => {
+    expect(bridgeAddCmd('claude-code', 'https://abc.ngrok-free.dev', false))
+      .toBe(`${once} && npx -y zenit-week-mcp@1 origins add https://abc.ngrok-free.dev`);
+  });
   test('a site the server cannot add (not https) copies the plain command', () => {
-    expect(bridgeAddCmd('claude-code', 'http://192.168.1.5:8080')).toBe(base);
+    expect(bridgeAddCmd('claude-code', 'http://192.168.1.5:8080', false)).toBe(once);
   });
   test('Grok Build gets its own command', () => {
     expect(bridgeAddCmd('grok', 'https://zenitweek.com')).toBe('grok mcp add zenit-week -- npx -y zenit-week-mcp@1');

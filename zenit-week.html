@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-w5Q4zj4p4ut/P7Jlm4OK3pdJwhP57SZ/shsvtWsNhtc=';
+               'sha256-ElhTfB1dmXRAzlyDdCmneSEOUd0La1VBmkwoyZLWKc4=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -29432,12 +29432,28 @@ const BRIDGE_ADD_CMDS = {
 };
 // The sites the server accepts without `origins add` (mcp/core.js isAllowedOrigin).
 const BRIDGE_BUILT_IN_ORIGIN = /^(https:\/\/(www\.)?zenitweek\.com|http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?)$/;
+// Claude Code refuses to add a server it already has, so a second run of the
+// copied command ended in a red error. In a Mac or Linux shell (sh, zsh, bash,
+// fish alike) it adds only when `claude mcp get` finds none; Windows
+// PowerShell 5 has no `||`, so there the plain command stays.
+const BRIDGE_ADD_IF_MISSING = {
+  'claude-code': 'claude mcp get zenit-week >/dev/null 2>&1',
+};
+function bridgeIsWindows() {
+  return navigator.userAgentData?.platform
+    ? navigator.userAgentData.platform === 'Windows'
+    : /Win/.test(navigator.userAgent);
+}
 // An agent app's add command for the site this page runs on: on any other site
-// (an ngrok dev tunnel) it first adds that site, so the server lets it connect.
-function bridgeAddCmd(agent, origin = location.origin) {
-  const cmd = BRIDGE_ADD_CMDS[agent];
+// (an ngrok dev tunnel) it also adds that site, so the server lets it connect.
+// The lists run left to right (`a || b && c` is `(a || b) && c` in every shell
+// above), so the site is added after the agent is in place.
+function bridgeAddCmd(agent, origin = location.origin, windows = bridgeIsWindows()) {
+  const check = !windows && BRIDGE_ADD_IF_MISSING[agent];
+  const cmd = check ? `${check} || ${BRIDGE_ADD_CMDS[agent]}` : BRIDGE_ADD_CMDS[agent];
   if (BRIDGE_BUILT_IN_ORIGIN.test(origin) || !/^https:\/\//.test(origin)) return cmd;
-  return `${BRIDGE_NPX} origins add ${origin} && ${cmd}`;
+  const addSite = `${BRIDGE_NPX} origins add ${origin}`;
+  return check ? `${cmd} && ${addSite}` : `${addSite} && ${cmd}`;
 }
 const BRIDGE_SERVER_JSON = { command: 'npx', args: BRIDGE_NPX_ARGS };
 const BRIDGE_OTHER_CONFIG = JSON.stringify({ mcpServers: { 'zenit-week': BRIDGE_SERVER_JSON } }, null, 2);

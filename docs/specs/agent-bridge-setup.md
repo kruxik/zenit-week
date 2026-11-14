@@ -65,7 +65,7 @@ All of these need Node.js 20 or newer; the guide says so next to each one.
 
 | # | Agent app | Install |
 |---|---|---|
-| 1 | Claude Code | One command to copy: `claude mcp add --scope user zenit-week -- npx -y zenit-week-mcp@1`. `--scope user` registers it for every folder; the default scope is the current project only. |
+| 1 | Claude Code | One command to copy: `claude mcp add --scope user zenit-week -- npx -y zenit-week-mcp@1`. `--scope user` registers it for every folder; the default scope is the current project only. On Mac and Linux the copied command starts with `claude mcp get zenit-week >/dev/null 2>&1 ||`, so a second run is a quiet no-op instead of Claude Code's "already exists" error; on a tunnel the `origins add` runs after it. Windows keeps the plain command (PowerShell 5 has no `\|\|`). |
 | 2 | Cursor | An "Add to Cursor" link: `cursor://anysphere.cursor-deeplink/mcp/install?name=zenit-week&config=<base64 of the server JSON>`. |
 | 3 | VS Code | An "Add to VS Code" link: `vscode:mcp/install?<URL-encoded server JSON>`, wrapped in `https://vscode.dev/redirect?url=` so it works from a web page. |
 | 4 | Any other MCP app | A copyable config block: a stdio server running `npx -y zenit-week-mcp@1`. |
