@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-ko/MKBiQcIQmUHEJponrr/iFIPaUxppgpVB32mX8yT8=';
+               'sha256-XG2OmBcYUu9LPoF6L9BOOrnX/jWR4VqK58KYjQtosK8=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -20657,11 +20657,12 @@ function pieEdgeR(shares, rank, a) {
 // Sets the root's "+ branch" discs on the chart's edge at 3 and 9 o'clock, and
 // returns them as the areas its percentages must stay off - on a touch screen
 // they are always shown, and on hover on a desktop. A chart without them (Stats)
-// gets an empty list.
-function placePieAddBtns(root, shares, rank) {
+// gets an empty list. `edgeR` overrides the chart's edge: the Vision has no
+// ring, so its discs sit on the plate.
+function placePieAddBtns(root, shares, rank, edgeR = null) {
   return [...root.querySelectorAll('.add-branch-btn')].map(btn => {
     const left = btn.dataset.side === 'left';
-    const x = (left ? -1 : 1) * pieEdgeR(shares, rank, left ? 1.5 * Math.PI : 0.5 * Math.PI);
+    const x = (left ? -1 : 1) * (edgeR ?? pieEdgeR(shares, rank, left ? 1.5 * Math.PI : 0.5 * Math.PI));
     const transform = `translate(${x.toFixed(2)}, 0)`;
     // A coachmark may be anchored on the +: moving it is a geometry change.
     if (btn.getAttribute('transform') !== transform) {
@@ -20849,9 +20850,9 @@ function pieLabelFit(text, font, a, rOut) {
 // lets a chart drawn small keep its percentages readable; the fit still holds.
 // The Vision's plate: no ring at all (no wedges, labels or empty-week track),
 // and its name in place of a done percentage, since the Vision has no done.
-// The add buttons are still placed, since they sit where the ring would.
+// With no ring to sit on, the add buttons sit on the plate's edge.
 function clearPieChart(root) {
-  setPieChart(root, { total: 0 });
+  setPieChart(root, { total: 0 }, 1, CENTER_PLATE_R);
   const track = root.querySelector('.pie-track');
   if (track) track.setAttribute('display', 'none');
   const num = root.querySelector('.pie-center-num');
@@ -20862,13 +20863,13 @@ function clearPieChart(root) {
   if (title) title.textContent = t('vision.center');
 }
 
-function setPieChart(root, stats, fontScale = 1) {
+function setPieChart(root, stats, fontScale = 1, addBtnEdgeR = null) {
   const prefix = root.querySelector('.pie-chart')?.dataset.prefix;
   if (!prefix) return;
   const shares = STATS_SPLIT_BANDS.map(b => (stats.total > 0 ? stats[b.key] / stats.total : 0));
   const rank = new Array(shares.length);
   shares.map((v, i) => i).sort((a, b) => shares[b] - shares[a] || a - b).forEach((i, r) => { rank[i] = r; });
-  const avoid = placePieAddBtns(root, shares, rank);
+  const avoid = placePieAddBtns(root, shares, rank, addBtnEdgeR);
   const num = root.querySelector('.pie-center-num');
   if (num) num.textContent = `${stats.percent}%`;
   const sub = root.querySelector('.pie-center-sub');
