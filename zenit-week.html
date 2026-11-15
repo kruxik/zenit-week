@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-q9zvKzf5pN8dp0S4FOhnaUazPgtUGv5fTjs9zaEZxBw=';
+               'sha256-GtX5MNuDy3Ya1xX40jeShJLWyYuhmoW/wDIC7nXW9Eg=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4323,17 +4323,18 @@ function isProductionHost(hostname) {
      stops and the labels carry their colours and sizes as attributes set per
      band - a fill or font-size here would beat those and flatten them. */
   .pie-track { fill: var(--border-soft); pointer-events: none; }
-  /* The Vision's aurora ring (updateVisionAurora): a comet of light circles it. */
+  /* The neon halo (neonHalo) breathes under the root's ring, on both maps; on
+     the Vision a comet of light also circles the aurora (updateVisionAurora). */
   .vision-aurora-comet {
     transform-box: view-box;
     transform-origin: 0 0;
     animation: aurora-orbit 14s linear infinite;
   }
-  .vision-aurora-halo { animation: aurora-breathe 6s ease-in-out infinite; }
+  .neon-halo { animation: aurora-breathe 6s ease-in-out infinite; pointer-events: none; }
   @keyframes aurora-orbit { to { transform: rotate(360deg); } }
   @keyframes aurora-breathe { 50% { opacity: 0.55; } }
   @media (prefers-reduced-motion: reduce) {
-    .vision-aurora-comet, .vision-aurora-halo { animation: none; }
+    .vision-aurora-comet, .neon-halo { animation: none; }
     .vision-aurora-comet { display: none; }
   }
   .pie-label {
@@ -20782,13 +20783,15 @@ function buildPieChart(prefix) {
     class: 'pie-track',
     d: `${discPathD(CENTER_TRACK_R)} ${discPathD(CENTER_WEDGE_INNER_R)}`, 'fill-rule': 'evenodd',
   }));
-  const wedges = svgEl('g', { class: 'pie-wedges' });
+  const wedges = svgEl('g', { class: 'pie-wedges', id: `${prefix}-wedges` });
   for (let i = STATS_SPLIT_BANDS.length - 1; i >= 0; i--) {
     wedges.appendChild(svgEl('path', {
       class: 'pie-wedge', 'data-band': i, d: '', fill: `url(#${prefix}-wedge-grad-${i})`,
       filter: `url(#${prefix}-wedge-shadow)`,
     }));
   }
+  // The wedges glow as the Vision's aurora does, on the map and in Stats alike.
+  chart.appendChild(neonHalo(defs, `${prefix}-wedges`, `${prefix}-glow`, isDark));
   chart.appendChild(wedges);
 
   // The plate levitates over the chart: its drop shadow falls on the wedges.
@@ -20884,6 +20887,16 @@ function clearPieChart(root) {
   if (sub) { sub.textContent = t('vision.center'); sub.setAttribute('y', 0); sub.setAttribute('dominant-baseline', 'central'); }
   const title = root.querySelector(':scope > .pie-title');
   if (title) title.textContent = t('vision.center');
+}
+
+// A neon halo for the root's ring: a blurred copy of the shapes with id
+// `targetId`, laid under them so their own colours bleed out as light. It
+// breathes (.neon-halo) unless motion is reduced. The filter goes in `defs`.
+function neonHalo(defs, targetId, filterId, isDark) {
+  const glow = svgEl('filter', { id: filterId, filterUnits: 'userSpaceOnUse', x: -260, y: -260, width: 520, height: 520 });
+  glow.appendChild(svgEl('feGaussianBlur', { stdDeviation: isDark ? 11 : 8 }));
+  defs.appendChild(glow);
+  return svgEl('use', { href: `#${targetId}`, filter: `url(#${filterId})`, class: 'neon-halo', opacity: isDark ? 0.95 : 0.7 });
 }
 
 // ─── Vision aurora ───────────────────────────────────────────────────────────
@@ -20985,9 +20998,6 @@ function updateVisionAurora() {
   const rOut = CENTER_PLATE_R + width;
 
   const defs = svgEl('defs', {});
-  const glow = svgEl('filter', { id: 'aurora-glow', filterUnits: 'userSpaceOnUse', x: -260, y: -260, width: 520, height: 520 });
-  glow.appendChild(svgEl('feGaussianBlur', { stdDeviation: isDark ? 11 : 8 }));
-  defs.appendChild(glow);
   // The tube's sheen: brightest along its outer lip, fading inwards.
   const sheen = svgEl('radialGradient', { id: 'aurora-sheen', gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: rOut });
   sheen.appendChild(svgEl('stop', { offset: rIn / rOut, 'stop-color': '#ffffff', 'stop-opacity': 0 }));
@@ -21011,8 +21021,7 @@ function updateVisionAurora() {
       fill: visionAuroraColorAt(arcs, a0 + AURORA_SLICE / 2),
     }));
   }
-  const halo = svgEl('use', { href: '#aurora-tube', filter: 'url(#aurora-glow)', class: 'vision-aurora-halo', opacity: isDark ? 0.95 : 0.7 });
-  layer.appendChild(halo);
+  layer.appendChild(neonHalo(defs, 'aurora-tube', 'aurora-glow', isDark));
   layer.appendChild(tube);
   layer.appendChild(svgEl('path', {
     d: `${discPathD(rOut)} ${discPathD(rIn)}`, 'fill-rule': 'evenodd', fill: 'url(#aurora-sheen)',
