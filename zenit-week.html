@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-EDzXInYJwuONydbXJ5IiBBWBXEKNWLpVF53C4uz9Ytg=';
+               'sha256-zl7PUVTUNZf+BMn+rrfPw/28b1lJHtxDY5Za2X3K+/Y=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -13246,6 +13246,7 @@ const TRANSLATIONS = {
     'bridge.toast.transfer_reusable': 'Transferred reusable tasks',
     'bridge.toast.add_branch':    'Added branch {label}',
     'bridge.toast.rename_branch': 'Renamed branch to {label}',
+    'bridge.toast.set_branch_color': 'Recolored branch {label}',
     'bridge.toast.delete_branch': 'Deleted branch {label}',
     'bridge.toast.set_horizon':   '{label} set to {horizon}',
     'bridge.toast.undo':          'Undid {what}',
@@ -13814,6 +13815,7 @@ const TRANSLATIONS = {
     'bridge.toast.transfer_reusable': 'Přeneseny opakovatelné úkoly',
     'bridge.toast.add_branch':    'Přidána větev {label}',
     'bridge.toast.rename_branch': 'Větev přejmenována na {label}',
+    'bridge.toast.set_branch_color': 'Větev {label} přebarvena',
     'bridge.toast.delete_branch': 'Smazána větev {label}',
     'bridge.toast.set_horizon':   '{label} má horizont {horizon}',
     'bridge.toast.undo':          'Vráceno zpět: {what}',
@@ -31676,6 +31678,26 @@ const BRIDGE_TOOLS = {
     },
   },
 
+  // A colour change in place, as the colour picker makes it: the id stays, so
+  // every week holding this branch id shows the new colour (BRANCH_COLORS is
+  // keyed by id and shared, V4).
+  set_branch_color: {
+    args: ['branch', 'color'],
+    check(a) {
+      const node = _bridgeBranch(a.branch);
+      if (typeof a.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(a.color)) throw _bridgeBad('color must be #rrggbb');
+      const color = a.color.toLowerCase();
+      if ((BRANCH_COLORS[node.id]?.main || '').toLowerCase() === color) return { noop: true, result: { id: node.id, label: node.label, color } };
+      return { id: node.id, color, toast: { label: node.label } };
+    },
+    apply({ id, color }) {
+      setBranchColor(id, color);
+      saveBranchColors();
+      updateColorDots();
+      return { result: { id, label: findNode(id).label, color }, pulse: [id] };
+    },
+  },
+
   // The branch and everything under it, as the context menu deletes it. The
   // last branch stays: a record keeps at least one.
   delete_branch: {
@@ -31738,6 +31760,7 @@ const BRIDGE_INSTRUCTIONS = [
   'Before proposing what a week should carry, read zenit://vision: the user\'s long view, a mind map of intentions (branches are life areas, comments say why). The Vision has no days, ticks or done; an intention can be let go (set_status dropped) and taken back (undone), and has an optional horizon (set_horizon).',
   'The node tools act on the record in view: call open_vision before writing to an intention and open_week to come back. An id from the other record answers not_in_view.',
   'To restructure, move a task with move_task (under another task, or to a branch, at an index): it keeps the id, status, days, ticks, comments and sub-tasks. Never delete and re-add a task to move it.',
+  'To recolor a branch, call set_branch_color: it keeps the id, and a week branch color is shared by every week holding that id. Never delete and re-add a branch to change its color.',
   'To learn what the user finished (the last task done, what got done today), read the done group of zenit://agenda/{day}: one row per task or tick the user closed, oldest first, each with its doneAt. Do not sort the week by doneAt: a parent closed by its children rolling up carries a doneAt of its own but was not closed by the user.',
   'When the user asks to see something ("show me"), call show_task with its id: it brings the browser forward, opens the right week or the Vision and pulses the item.',
   'Days are ISO weekdays: 1 = Monday ... 7 = Sunday. A label ending in "Nx" (e.g. "Pushups 10x") makes N ticks recorded with tick_task; days and Nx do not combine.',
@@ -31821,6 +31844,8 @@ const BRIDGE_TOOL_DOCS = [
     _bObj({ label: { type: 'string' }, side: { type: 'string', enum: ['left', 'right'] }, color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } }, ['label']), _bWrite],
   ['rename_branch', 'Rename a branch (category) of the record in view: a week, or the Vision. The label is literal.',
     _bObj({ branch: _bs.branch, label: { type: 'string' } }, ['branch', 'label']), _bWrite],
+  ['set_branch_color', 'Recolor a branch (category) of the record in view, a week or the Vision, in place, as the color picker does: the id stays. A week branch color belongs to the branch id and is shared by every week holding that id, so recoloring it in one week recolors it in all of them. Never delete and re-add a branch to change its color. Same color is a no-op.',
+    _bObj({ branch: _bs.branch, color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } }, ['branch', 'color']), { ..._bWrite, idempotentHint: true }],
   ['delete_branch', 'Delete a branch of the record in view with everything under it. The last branch cannot be deleted.',
     _bObj({ branch: _bs.branch }, ['branch']), _bDelete],
   ['undo', 'Undo the last action in the app, whoever made it. Says which action it undid.', _bObj(), _bWrite],

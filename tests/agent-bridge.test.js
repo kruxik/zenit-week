@@ -917,6 +917,70 @@ describe('move_task', () => {
   });
 });
 
+describe('set_branch_color', () => {
+  const main = id => BRANCH_COLORS[id]?.main;
+
+  test('recolors a week branch in place: same id, derived palette, one entry, one toast', async () => {
+    const b = branchId();
+    const label = findNode(b).label;
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = msg => toasts.push(msg);
+    let r;
+    try { r = await call('set_branch_color', { branch: label, color: '#00AA55' }); } finally { sandbox.showToast = realToast; }
+    expect(r).toEqual({ id: b, label, color: '#00aa55' });
+    expect(findNode(b)).toBeTruthy();
+    expect(BRANCH_COLORS[b]).toEqual(sandbox.deriveBranchPalette('#00aa55'));
+    expect(undoDepth()).toBe(1);
+    expect(toasts).toHaveLength(1);
+  });
+
+  test('the same colour is a no-op, in any case', async () => {
+    const b = branchId();
+    await call('set_branch_color', { branch: b, color: '#123456' });
+    await call('set_branch_color', { branch: b, color: '#123456' });
+    await call('set_branch_color', { branch: b, color: '#123456'.toUpperCase() });
+    expect(undoDepth()).toBe(1);
+  });
+
+  test('an invalid colour or an unknown branch is refused, leaving nothing', async () => {
+    const b = branchId();
+    const before = main(b);
+    for (const color of ['red', '#12345', '#1234567', '123456', '#gggggg', undefined]) {
+      expect(await codeOf(call('set_branch_color', { branch: b, color }))).toBe('bad_args');
+    }
+    expect(await codeOf(call('set_branch_color', { branch: 'nope', color: '#123456' }))).toBe('not_found');
+    expect(main(b)).toBe(before);
+    expect(undoDepth()).toBe(0);
+  });
+
+  test('one undo restores the old colour, redo reapplies it', async () => {
+    const b = branchId();
+    const before = main(b);
+    await call('set_branch_color', { branch: b, color: '#abcdef' });
+    await call('undo', {});
+    expect(main(b)).toBe(before);
+    await call('redo', {});
+    expect(main(b)).toBe('#abcdef');
+  });
+
+  test('another week holding the same branch id reads the new colour', async () => {
+    const b = branchId();
+    const other = offsetWeek('2026-45', -1);
+    _state.useRealIDB(true);
+    try {
+      await sandbox.saveWeekIDB(other, {
+        nodes: [{ id: 'center', type: 'center' }, { id: b, type: 'branch', branch: b, parent: 'center', label: 'Old', children: [] }],
+      });
+      await call('set_branch_color', { branch: b, color: '#0a0b0c' });
+      const week = await call('read_week', { week: other });
+      expect(week.branches.find(x => x.id === b).color).toBe('#0a0b0c');
+    } finally {
+      _state.useRealIDB(false);
+    }
+  });
+});
+
 describe('get_stats', () => {
   test('counts only: no raw leaves, no internal stamps', async () => {
     addActivity('Gym', { done: true, doneAt: '2026-11-03T08:00:00.000Z' });
@@ -1174,6 +1238,19 @@ describe('vision', () => {
     expect(visionUndo()).toBe(1);
     await call('rename_branch', { branch: 'nvb1', label: 'Sea 3x (mo)' });
     expect(visionUndo()).toBe(1);
+  });
+
+  test('set_branch_color recolors a vision branch in place: one vision undo entry, undo restores', async () => {
+    await expect(codeOf(call('set_branch_color', { branch: 'nvb1', color: '#112233' }))).resolves.toBe('not_in_view');
+    await call('open_vision', {});
+    const before = BRANCH_COLORS.nvb1?.main;
+    expect(await call('set_branch_color', { branch: 'Sea', color: '#112233' })).toEqual({ id: 'nvb1', label: 'Sea', color: '#112233' });
+    expect(node('nvb1')).toBeTruthy();
+    expect(BRANCH_COLORS.nvb1.main).toBe('#112233');
+    expect(visionUndo()).toBe(1);
+    expect(_state.getUndoStack()).toHaveLength(0);
+    await call('undo', {});
+    expect(BRANCH_COLORS.nvb1?.main).toBe(before);
   });
 
   test('delete_branch takes the subtree, refuses the last branch, and one undo restores it', async () => {
