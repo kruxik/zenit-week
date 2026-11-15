@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-XG2OmBcYUu9LPoF6L9BOOrnX/jWR4VqK58KYjQtosK8=';
+               'sha256-q9zvKzf5pN8dp0S4FOhnaUazPgtUGv5fTjs9zaEZxBw=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4320,6 +4320,19 @@ function isProductionHost(hostname) {
      stops and the labels carry their colours and sizes as attributes set per
      band - a fill or font-size here would beat those and flatten them. */
   .pie-track { fill: var(--border-soft); pointer-events: none; }
+  /* The Vision's aurora ring (updateVisionAurora): a comet of light circles it. */
+  .vision-aurora-comet {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: aurora-orbit 14s linear infinite;
+  }
+  .vision-aurora-halo { animation: aurora-breathe 6s ease-in-out infinite; }
+  @keyframes aurora-orbit { to { transform: rotate(360deg); } }
+  @keyframes aurora-breathe { 50% { opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) {
+    .vision-aurora-comet, .vision-aurora-halo { animation: none; }
+    .vision-aurora-comet { display: none; }
+  }
   .pie-label {
     fill: var(--text-on-accent);
     font-weight: 800;
@@ -20590,8 +20603,9 @@ function closeStatsPanel() { if (currentView === 'stats') switchView('mindmap');
 // branch legend and, while it's the active view, the Stats panel. (The old
 // top-of-mindmap mini-stats box this also fed has been removed.)
 function updateSummary() {
-  // Stats, the legend and the ring describe a week; the Vision has none of them.
-  if (isVisionInView()) return;
+  // Stats, the legend and the ring describe a week; the Vision has none of
+  // them, only its aurora.
+  if (isVisionInView()) { updateVisionAurora(); return; }
   const sig = _computeSummarySignature();
   if (sig === _lastSummarySig) return;
   _lastSummarySig = sig;
@@ -20848,19 +20862,172 @@ function pieLabelFit(text, font, a, rOut) {
 // charts. Bands are laid clockwise from 12 o'clock in STATS_SPLIT_BANDS order.
 // Size comes from rank: largest share first, ties in band order. `fontScale`
 // lets a chart drawn small keep its percentages readable; the fit still holds.
-// The Vision's plate: no ring at all (no wedges, labels or empty-week track),
-// and its name in place of a done percentage, since the Vision has no done.
-// With no ring to sit on, the add buttons sit on the plate's edge.
+// The Vision's plate: no done ring (no wedges, labels or empty-week track), and
+// its name in place of a done percentage, since the Vision has no done. Its ring
+// is the aurora instead (updateVisionAurora), laid under the plate here and
+// filled once the branches are on the map; until then, and on a Vision with no
+// intentions, the add buttons sit on the plate's edge.
 function clearPieChart(root) {
   setPieChart(root, { total: 0 }, 1, CENTER_PLATE_R);
   const track = root.querySelector('.pie-track');
   if (track) track.setAttribute('display', 'none');
+  const chart = root.querySelector('.pie-chart');
+  if (chart && !chart.querySelector('.vision-aurora')) {
+    chart.insertBefore(svgEl('g', { class: 'vision-aurora', 'pointer-events': 'none' }), chart.querySelector('.pie-plate'));
+  }
   const num = root.querySelector('.pie-center-num');
   if (num) num.textContent = '';
   const sub = root.querySelector('.pie-center-sub');
   if (sub) { sub.textContent = t('vision.center'); sub.setAttribute('y', 0); sub.setAttribute('dominant-baseline', 'central'); }
   const title = root.querySelector(':scope > .pie-title');
   if (title) title.textContent = t('vision.center');
+}
+
+// ─── Vision aurora ───────────────────────────────────────────────────────────
+// The Vision's centre wears a neon ring in its branches' colours. Each branch
+// owns an arc as long as the weight of its living leaves - one per leaf, scaled
+// by priority as the layout scales nodes (getPriorityScale: 1, 1.5, 2) - so the
+// area with the most intentions, and the most pressing ones, glows the most.
+// Neighbouring colours melt into each other at the seams, and every arc turns
+// to face its own branch on the map. The ring also thickens as the whole Vision
+// grows. Let-go intentions give no light; a Vision with none gives no ring.
+const AURORA_SLICE = Math.PI / 120;        // 1.5° per painted slice
+const AURORA_BLEND = 0.35;                 // share of each arc melted into its neighbours
+const AURORA_MIN_W = 10;                   // ring width over the plate, one leaf
+const AURORA_MAX_W = 34;                   // and as the Vision fills up
+let _auroraSig = null;
+
+// Light per branch, in branch order: the summed priority scale of its leaves.
+function visionAuroraWeights() {
+  return weekData.nodes.filter(n => n.type === 'branch' && !n.dropped).map(b => {
+    let weight = 0;
+    weekData.nodes.forEach(n => {
+      if (n.type === 'activity' && n.branch === b.id && !n.dropped && !(n.children || []).length) {
+        weight += getPriorityScale(n.id);
+      }
+    });
+    return { id: b.id, color: BRANCH_COLORS[b.id]?.main || '#888888', weight, angle: visionBranchAngle(b) };
+  }).filter(b => b.weight > 0);
+}
+
+// Where a branch sits around the centre, clockwise from 12 o'clock: read off its
+// drawn group, or its side when it is not drawn.
+function visionBranchAngle(b) {
+  const m = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(nodeGroupEl(b.id)?.getAttribute('transform') || '');
+  if (m && (+m[1] || +m[2])) return Math.atan2(+m[1], -+m[2]);
+  return (b.side || BRANCH_CONFIG[b.id]?.side) === 'left' ? 1.5 * Math.PI : 0.5 * Math.PI;
+}
+
+// The arcs, in angular order, rotated so that on balance each arc's middle faces
+// its branch: the weighted circular mean of the misses is zero.
+function visionAuroraArcs(branches) {
+  const total = branches.reduce((s, b) => s + b.weight, 0);
+  const sorted = branches.slice().sort((a, b) => a.angle - b.angle);
+  let acc = 0;
+  const arcs = sorted.map(b => {
+    const span = (b.weight / total) * 2 * Math.PI;
+    const arc = { ...b, a0: acc, span };
+    acc += span;
+    return arc;
+  });
+  let sx = 0, sy = 0;
+  arcs.forEach(a => {
+    const miss = a.angle - (a.a0 + a.span / 2);
+    sx += a.weight * Math.sin(miss);
+    sy += a.weight * Math.cos(miss);
+  });
+  const turn = arcs.length > 1 ? Math.atan2(sx, sy) : arcs[0].angle - arcs[0].span / 2;
+  arcs.forEach(a => { a.a0 += turn; });
+  return { arcs, total };
+}
+
+// Colour of the ring at angle a: the arc's own colour in its middle, mixed
+// toward the neighbour across the seam over AURORA_BLEND of its length.
+function visionAuroraColorAt(arcs, a) {
+  const tau = 2 * Math.PI;
+  const n = arcs.length;
+  const start = arcs[0].a0;
+  const rel = ((a - start) % tau + tau) % tau;
+  let i = 0;
+  while (i < n - 1 && rel >= arcs[i + 1].a0 - start) i++;
+  const arc = arcs[i];
+  const f = (rel - (arc.a0 - start)) / arc.span; // 0..1 along the arc
+  const half = AURORA_BLEND / 2;
+  let other = null, mix = 0;
+  if (n > 1 && f < half) { other = arcs[(i - 1 + n) % n]; mix = 0.5 * (1 - f / half); }
+  else if (n > 1 && f > 1 - half) { other = arcs[(i + 1) % n]; mix = 0.5 * (1 - (1 - f) / half); }
+  const c = hexToRgb(arc.color);
+  if (!other) return arc.color;
+  const o = hexToRgb(other.color);
+  return rgbToHex(c.r + (o.r - c.r) * mix, c.g + (o.g - c.g) * mix, c.b + (o.b - c.b) * mix);
+}
+
+// Paints the aurora on the Vision's centre, or clears it. Cheap to call: it
+// returns early unless a weight, colour, angle or theme changed.
+function updateVisionAurora() {
+  const root = document.querySelector('.node-group[data-id="center"]');
+  const layer = root?.querySelector('.vision-aurora');
+  if (!layer) return;
+  const branches = visionAuroraWeights();
+  const isDark = document.documentElement.dataset.theme === 'dark';
+  const sig = JSON.stringify([isDark, branches.map(b => [b.id, b.color, b.weight, b.angle.toFixed(2)])]);
+  if (sig === _auroraSig && layer.firstChild) return;
+  _auroraSig = sig;
+  while (layer.firstChild) layer.removeChild(layer.firstChild);
+  if (!branches.length) { placePieAddBtns(root, [], [], CENTER_PLATE_R); return; }
+
+  const { arcs, total } = visionAuroraArcs(branches);
+  const width = AURORA_MIN_W + (AURORA_MAX_W - AURORA_MIN_W) * (1 - Math.exp(-(total - 1) / 14));
+  const rIn = CENTER_PLATE_CORE_R;
+  const rOut = CENTER_PLATE_R + width;
+
+  const defs = svgEl('defs', {});
+  const glow = svgEl('filter', { id: 'aurora-glow', filterUnits: 'userSpaceOnUse', x: -260, y: -260, width: 520, height: 520 });
+  glow.appendChild(svgEl('feGaussianBlur', { stdDeviation: isDark ? 11 : 8 }));
+  defs.appendChild(glow);
+  // The tube's sheen: brightest along its outer lip, fading inwards.
+  const sheen = svgEl('radialGradient', { id: 'aurora-sheen', gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: rOut });
+  sheen.appendChild(svgEl('stop', { offset: rIn / rOut, 'stop-color': '#ffffff', 'stop-opacity': 0 }));
+  sheen.appendChild(svgEl('stop', { offset: (rOut - 4) / rOut, 'stop-color': '#ffffff', 'stop-opacity': isDark ? 0.38 : 0.5 }));
+  sheen.appendChild(svgEl('stop', { offset: 1, 'stop-color': '#ffffff', 'stop-opacity': 0 }));
+  defs.appendChild(sheen);
+  // A comet of light that circles the ring, slowly.
+  const cometGrad = svgEl('linearGradient', { id: 'aurora-comet', gradientUnits: 'userSpaceOnUse', x1: -rOut, y1: 0, x2: 0, y2: -rOut });
+  cometGrad.appendChild(svgEl('stop', { offset: 0, 'stop-color': '#ffffff', 'stop-opacity': 0 }));
+  cometGrad.appendChild(svgEl('stop', { offset: 1, 'stop-color': '#ffffff', 'stop-opacity': isDark ? 0.7 : 0.55 }));
+  defs.appendChild(cometGrad);
+  layer.appendChild(defs);
+
+  // Slices, each a hair wider than its step so no seam shows between them.
+  const tube = svgEl('g', { id: 'aurora-tube' });
+  const start = arcs[0].a0;
+  for (let a = 0; a < 2 * Math.PI - 1e-9; a += AURORA_SLICE) {
+    const a0 = start + a;
+    tube.appendChild(svgEl('path', {
+      d: pieWedgePathD(rIn, rOut, a0, a0 + AURORA_SLICE * 1.25),
+      fill: visionAuroraColorAt(arcs, a0 + AURORA_SLICE / 2),
+    }));
+  }
+  const halo = svgEl('use', { href: '#aurora-tube', filter: 'url(#aurora-glow)', class: 'vision-aurora-halo', opacity: isDark ? 0.95 : 0.7 });
+  layer.appendChild(halo);
+  layer.appendChild(tube);
+  layer.appendChild(svgEl('path', {
+    d: `${discPathD(rOut)} ${discPathD(rIn)}`, 'fill-rule': 'evenodd', fill: 'url(#aurora-sheen)',
+  }));
+  const comet = svgEl('g', { class: 'vision-aurora-comet' });
+  comet.appendChild(svgEl('path', {
+    d: pieWedgePathD(rOut - Math.min(6, width / 2), rOut - 1, -Math.PI / 2, 0), fill: 'url(#aurora-comet)',
+  }));
+  layer.appendChild(comet);
+
+  // The add buttons ride the ring's outer edge, as they ride the week's chart.
+  placePieAddBtns(root, [], [], rOut);
+  const title = root.querySelector(':scope > .pie-title');
+  if (title) {
+    const names = arcs.slice().sort((a, b) => b.weight - a.weight)
+      .map(a => `${findNode(a.id)?.label || ''} ${Math.round((a.weight / total) * 100)}%`);
+    title.textContent = `${t('vision.center')} - ${names.join(', ')}`;
+  }
 }
 
 function setPieChart(root, stats, fontScale = 1, addBtnEdgeR = null) {
