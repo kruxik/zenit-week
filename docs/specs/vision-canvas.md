@@ -196,7 +196,7 @@ The Vision's counterpart of the Mindmap's day filter (added 2026-11-08). The lev
 | 2 | Matching | `horizonFilterMatchSet`, returned by `dayFilterMatchSet` while the Vision is in view, so layout and Pebbles read one set. An intention matches on its effective horizon: its own, else its nearest ancestor's (`effectiveHorizon`). `none` is no effective horizon. A node stays when it or a descendant matches, so its branch stays. |
 | 3 | New nodes | An intention added from the map while the filter shows a horizon takes it, unless it already inherits it (the day filter's stamp). Anything the filter cannot place (a branch, an agent add, a node under `none`) rides along in `_dayFilterFresh` until the filter changes. |
 | 4 | Clearing | The Vision tab's reset, Esc and the home reset clear it with the day filter and the view level. The button face shows `∅` at rest and the horizon's icon when on, lit, like the day cell. |
-| 5 | Icons | One icon per horizon, the same in the context menu, the filter menu, the filter button and the node badge: This year `calendar-exclamation`, In a few years `calendar-stats`, Someday `calendar-down`, No horizon `calendar-question`. On the map the horizon is a right-hand badge (`visionHorizonIcon`), never text on the label; a sub-intention that inherits its horizon wears none. |
+| 5 | Icons | One icon per horizon, the same in the context menu, the filter menu, the filter button and the node badge: This year `calendar-bolt`, In a few years `calendar-stats`, Someday `calendar-down`, No horizon `calendar-question`. On the map the horizon is a right-hand badge (`visionHorizonIcon`), never text on the label; a sub-intention that inherits its horizon wears none. |
 
 ### 4.4 Esc walk
 

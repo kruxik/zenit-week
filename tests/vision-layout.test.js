@@ -156,7 +156,7 @@ describe('horizon badge', () => {
   it('one icon per horizon; an inherited horizon wears none; no horizon asks', () => {
     const node = id => _state.get().nodes.find(x => x.id === id);
     node('a1').horizon = 'year';
-    expect(visionHorizonIcon(node('a1'))).toBe('#icon-calendar-exclamation');
+    expect(visionHorizonIcon(node('a1'))).toBe('#icon-calendar-bolt');
     expect(visionHorizonIcon(node('a11'))).toBeNull();
     node('a2').horizon = 'years';
     expect(visionHorizonIcon(node('a2'))).toBe('#icon-calendar-stats');
