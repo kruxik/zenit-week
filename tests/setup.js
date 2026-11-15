@@ -527,7 +527,7 @@ _state.clearIDBStore = function() { for (const k in _idbStore) delete _idbStore[
 _state.getBranchConfig = function() { return BRANCH_CONFIG; };
 _state.getBranchColors = function() { return BRANCH_COLORS; };
 _state.getViewTabs = function() { return VIEW_TABS; };
-_state.resetPlaygroundNudge = function() { _playgroundNudgeDone = false; _playgroundNudgeShown = false; };
+_state.resetPlaygroundNudge = function() { _playgroundNudgeDone = false; _playgroundNudgeShown = false; _visionNudgeDone = false; _visionNudgeShown = false; _playgroundNudgeKind = null; };
 _state.setPlaygroundNudgeDone = function(v) { _playgroundNudgeDone = v; };
 _state.resetTips = function() { _tipsEnabled = true; _tipsSeen = {}; _coachmarkVisible = false; };
 _state.setCoachmarkVisible = function(v) { _coachmarkVisible = v; };

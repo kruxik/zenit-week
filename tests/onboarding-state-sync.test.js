@@ -8,7 +8,7 @@ import {
 } from './setup.js';
 
 const remote = (over = {}) =>
-  ({ onboarded: false, nudged: false, tipsEnabled: true, seen: {}, ...over });
+  ({ onboarded: false, nudged: false, nudgedVision: false, tipsEnabled: true, seen: {}, ...over });
 
 describe('Onboarding state in the settings blob', () => {
   beforeEach(() => {
@@ -18,7 +18,7 @@ describe('Onboarding state in the settings blob', () => {
 
   it('defaults to a first run: nothing seen, tips on', () => {
     expect(onboardingSettings()).toEqual({
-      onboarded: false, nudged: false, tipsEnabled: true, seen: {},
+      onboarded: false, nudged: false, nudgedVision: false, tipsEnabled: true, seen: {},
     });
   });
 
@@ -52,6 +52,12 @@ describe('Onboarding state in the settings blob', () => {
     mergeRemoteOnboarding(remote({ onboarded: true, nudged: true }), false);
     expect(readBoolPref('zenit-week-onboarded', false)).toBe(true);
     expect(readBoolPref('zenit-week-playground-nudged', false)).toBe(true);
+  });
+
+  it('adopts the Vision nudge answer from the remote on its own key', () => {
+    mergeRemoteOnboarding(remote({ nudgedVision: true }), false);
+    expect(readBoolPref('zenit-week-vision-nudged', false)).toBe(true);
+    expect(onboardingSettings().nudgedVision).toBe(true);
   });
 
   it('never un-sets a local flag the remote lacks', () => {

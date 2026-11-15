@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   _state,
   shouldShowPlaygroundNudge,
   playgroundUserNodeCount,
   dismissPlaygroundNudge,
+  readBoolPref,
 } from './setup.js';
 
 // Week with `userCount` user-created activities, `demoCount` untouched demo
@@ -99,5 +100,26 @@ describe('Onboarding auto-nudge (S4)', () => {
     expect(shouldShowPlaygroundNudge()).toBe(true);
     dismissPlaygroundNudge(true);
     expect(shouldShowPlaygroundNudge()).toBe(false);
+  });
+
+  describe('on the Vision', () => {
+    afterEach(() => _state.setMapKind('week'));
+
+    it('nudges once the user has seven intentions of their own beside examples', () => {
+      _state.setMapKind('vision');
+      _state.set(week({ userCount: 7, demoCount: 1 }));
+      expect(shouldShowPlaygroundNudge()).toBe(true);
+    });
+
+    it('answers apart from the week: a dismissed week nudge leaves the Vision asking', () => {
+      _state.set(week({ userCount: 7, demoCount: 1 }));
+      dismissPlaygroundNudge(true);
+      expect(shouldShowPlaygroundNudge()).toBe(false);
+      _state.setMapKind('vision');
+      expect(shouldShowPlaygroundNudge()).toBe(true);
+      dismissPlaygroundNudge(true);
+      expect(shouldShowPlaygroundNudge()).toBe(false);
+      expect(readBoolPref('zenit-week-vision-nudged', false)).toBe(true);
+    });
   });
 });

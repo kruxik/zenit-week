@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-ElhTfB1dmXRAzlyDdCmneSEOUd0La1VBmkwoyZLWKc4=';
+               'sha256-ko/MKBiQcIQmUHEJponrr/iFIPaUxppgpVB32mX8yT8=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4230,6 +4230,9 @@ function isProductionHost(hostname) {
 
   .node-group.no-add .add-btn { display: none; }
   .collapse-badge { cursor: pointer; }
+  /* The glyph is a stroke with no fill; the whole square answers hover, so its tip
+     does not need a pixel-perfect aim. */
+  .horizon-badge { pointer-events: bounding-box; }
   /* Focus branch: the rest of the Vision at the Dropped opacity. */
   #main-svg .focus-dim { opacity: 0.45; }
 
@@ -7109,6 +7112,8 @@ async function saveVision(data) {
   tabChannel.postMessage({ type: 'week-saved', wk: VISION_STORAGE_KEY, sig: _weekContentSig(persisted), origin: TAB_ID });
   bridgeNotifyVisionSaved(persisted);
   scheduleVisionSync();
+  // As saveWeek does for the week: offer to clear the leftover examples.
+  if (isVisionInView() && weekData === data) maybePlaygroundNudge();
   return true;
 }
 
@@ -7226,6 +7231,7 @@ async function loadVisionForView(week) {
 // switchView calls it in the same step that flips the view, so there is no
 // moment where the view and the record disagree.
 function openVisionIntoView(record) {
+  hidePlaygroundNudgeOnSwap();
   weekData = record;
   mapRecord = { kind: 'vision' };
   rebuildNodeMap();
@@ -7237,6 +7243,7 @@ function openVisionIntoView(record) {
 // The way back: the week the week bar names, as IndexedDB holds it now - a
 // Drive merge or a peer tab may have written it while the Vision was open.
 function reopenWeekIntoView(week) {
+  hidePlaygroundNudgeOnSwap();
   focusedBranchId = null;
   weekData = week;
   mapRecord = { kind: 'week' };
@@ -8900,13 +8907,15 @@ function isValidNodeId(id) { return typeof id === 'string' && BRANCH_ID_RE.test(
 // rides along in the settings file so a second device stays quiet too.
 const ONBOARDED_KEY   = 'zenit-week-onboarded';
 const NUDGED_KEY      = 'zenit-week-playground-nudged';
+// The Vision's example intentions get a nudge of their own, answered apart.
+const VISION_NUDGED_KEY = 'zenit-week-vision-nudged';
 const TIPS_ON_KEY     = 'zenit-week-tips-enabled';
 const TIPS_SEEN_KEY   = 'zenit-week-tips-seen';
 const MAX_TIPS_SEEN   = 200;   // cap on a synced blob we didn't write ourselves
 // Device facts, not user data: every local wipe keeps them (sign-out-and-clear
 // and the reset-token resync alike), or the browser replays a tour it has
 // already been given - and then pushes that emptied state out to the others.
-const ONBOARDING_DEVICE_KEYS = [ONBOARDED_KEY, NUDGED_KEY, TIPS_ON_KEY, TIPS_SEEN_KEY];
+const ONBOARDING_DEVICE_KEYS = [ONBOARDED_KEY, NUDGED_KEY, VISION_NUDGED_KEY, TIPS_ON_KEY, TIPS_SEEN_KEY];
 
 function readBoolPref(key, fallback) {
   try {
@@ -8948,6 +8957,7 @@ function onboardingSettings() {
   return {
     onboarded:   readBoolPref(ONBOARDED_KEY, false),
     nudged:      readBoolPref(NUDGED_KEY, false),
+    nudgedVision: readBoolPref(VISION_NUDGED_KEY, false),
     tipsEnabled: readBoolPref(TIPS_ON_KEY, true),
     seen:        readTipsSeen(),
   };
@@ -8964,6 +8974,7 @@ function sanitizeOnboarding(raw) {
   return {
     onboarded:   !!raw.onboarded,
     nudged:      !!raw.nudged,
+    nudgedVision: !!raw.nudgedVision,
     tipsEnabled: raw.tipsEnabled === undefined ? true : !!raw.tipsEnabled,
     seen,
   };
@@ -12087,6 +12098,10 @@ function mergeRemoteOnboarding(remote, remoteIsNewer) {
     writeBoolPref(NUDGED_KEY, true);
     _playgroundNudgeDone = true;
   }
+  if (remote.nudgedVision) {
+    writeBoolPref(VISION_NUDGED_KEY, true);
+    _visionNudgeDone = true;
+  }
   // Union against the *stored* map, not the in-memory one: a local wipe empties
   // localStorage while this tab keeps running, and comparing against memory
   // then found nothing new to write and left the store empty - every tip came
@@ -13125,6 +13140,24 @@ const TRANSLATIONS = {
     'tips.hoverIntroVision':      'Hover an intention, then press:',
     'tips.hoverTouchVision':      'Double-tap an intention to rename it. Long-press opens the menu with everything else.',
     'tips.rootVision':            'Drag an intention to move it. Drop it on another and it belongs there instead - colour and all.',
+    'tips.droppedCaption':        'Dropped',
+    'tips.droppedCaptionVision':  'Let go',
+    'tips.droppedIntro':          'Faded and slashed means dropped: it will not happen, but it stays on record instead of being erased. Stats still counts it, in its own grey.',
+    'tips.droppedIntroVision':    'Faded and slashed means let go: the intention is given up, not erased. Its comment can say why. U takes it back.',
+    'tips.droppedKey':            'Toggle Dropped',
+    'tips.droppedKeyVision':      'Let go',
+    'tips.collapsedCaption':      'Folded',
+    'tips.collapsed':             'Its steps are folded away - the number says how many. Click or tap the number to unfold them. Any intention folds from its menu.',
+    'tips.branchCaption':         'Branches',
+    'tips.branchCaptionVision':   'Life areas',
+    'tips.branch':                'One area of your week. Everything under it wears its colour; rename or recolour it from its menu.',
+    'tips.branchVision':          'One area of your life, with what you want from it underneath. Its menu can fold it, or focus the map on it alone.',
+    'tips.commentCaption':        'Comment',
+    'tips.commentIntro':          'This task has a note. Click or tap the badge to read or edit it - headings, checklists and links all work.',
+    'tips.commentIntroVision':    'The comment holds the why behind this intention. Click or tap the badge to read or edit it.',
+    'tips.commentKey':            'Open the comment',
+    'tips.horizonCaption':        'Horizon',
+    'tips.horizon':               'When you mean it to happen: this year, in a few years, or someday. A question mark means no horizon yet. Change it from the menu.',
     'tips.levels':                'How much detail the map draws. Rocks shows the big picture, Pebbles goes one level deeper with each tap, Sand shows everything. Nothing is lost - it just steps into the background.',
     'tips.views':                 'Four views: Vision is the long view the weeks are planned against, Mindmap to plan the week, Agenda day by day, Stats for how it went.',
     'tips.gotIt':                 'Got it',
@@ -13304,6 +13337,7 @@ const TRANSLATIONS = {
     'onboarding.nudgeCaption':    'Done exploring?',
     'onboarding.nudge':           'Clear the example tasks and keep just your own.\nOr remove them later in Settings → Help.',
     'onboarding.nudgeDismiss':    'Keep exploring',
+    'onboarding.nudgeVision':     'Clear the example intentions and keep just your own.\nOr remove them later in Settings → Help.',
     'onboarding.clearTitleVision':        'Example Vision',
     'onboarding.clearHelpBodyVision':     "This Vision was started with examples. Edit anything to make it yours - then clear what's left.",
     'onboarding.clearExampleVision':      'Clear example intentions',
@@ -13606,7 +13640,7 @@ const TRANSLATIONS = {
     'dev.version':                'Verze',
     'dev.tools':                  'Nástroje',
     'dev.probe':                  'Nahrát výkonnostní záznam',
-    'dev.probeDesc':              'Další klepnutí: značky fází, vykreslené snímky, dlouhé animační snímky.',
+    'dev.probeDesc':              'Další tapnutí: značky fází, vykreslené snímky, dlouhé animační snímky.',
     'dev.probeBtn':               'Nahrát',
     'dev.reset':                  'Obnovit do první návštěvy',
     'dev.resetDesc':              'Smaže všechna místní data a načte aplikaci jako pro nového návštěvníka.',
@@ -13657,7 +13691,7 @@ const TRANSLATIONS = {
     'tips.inbox':                 'Zatím bez místa v plánu. Přetáhni ho na úkol a zařadí se pod něj, v jeho barvě.',
     'tips.hoverIntro':            'Najeď na úkol, pak stiskni:',
     'tips.hoverCaptionTouch':     'Rychlá gesta',
-    'tips.hoverTouch':            'Dvojitým klepnutím úkol přejmenuješ. Podržením otevřeš nabídku se vším ostatním - v Agendě přejetím doleva.',
+    'tips.hoverTouch':            'Dvojitým tapnutím úkol přejmenuješ. Podržením otevřeš nabídku se vším ostatním - v Agendě přejetím doleva.',
     'tips.counter':               'Každé kolečko je jedno opakování. Přidej do úkolu „3x“ a rozdělí se na tři kroky - hotový je posledním odškrtnutím.',
     'tips.days':                  'Každé kolečko je jeden den, na který je úkol naplánovaný. Do úkolu přidej „(po, st)“ - nebo „(denně)“ pro celý týden.',
     'tips.unplannedIntro':        'Oranžová znamená neplánované. Nebylo to v plánu a Statistika to od plánovaného odděluje.',
@@ -13671,9 +13705,27 @@ const TRANSLATIONS = {
     'tips.horizonFilter':         'Ukáže záměry jednoho horizontu. Krok bez vlastního horizontu patří k horizontu rodiče.',
     'tips.priorityIntroVision':   'Plamínek značí kritickou prioritu, vykřičník vysokou. Priorita zvětšuje záměr na mapě a propíše se na vše pod ním.',
     'tips.hoverIntroVision':      'Najeď na záměr, pak stiskni:',
-    'tips.hoverTouchVision':      'Dvojitým klepnutím záměr přejmenuješ. Podržením otevřeš nabídku se vším ostatním.',
+    'tips.hoverTouchVision':      'Dvojitým tapnutím záměr přejmenuješ. Podržením otevřeš nabídku se vším ostatním.',
     'tips.rootVision':            'Přetažením záměr přesuneš. Puštěním na jiný ho přeřadíš pod něj - i s barvou.',
-    'tips.levels':                'Jak detailně se mapa kreslí. Kameny ukáží to hlavní, Oblázky jdou každým klepnutím o úroveň hlouběji, Písek ukáže vše. Nic se neztratí - jen ustoupí do pozadí.',
+    'tips.droppedCaption':        'Vyřazeno',
+    'tips.droppedCaptionVision':  'Nechat být',
+    'tips.droppedIntro':          'Vybledlé se šikmou čarou znamená vyřazené: nestane se to, ale nesmaže se to a zůstane zapsané. Statistika to dál počítá, vlastní šedou.',
+    'tips.droppedIntroVision':    'Vybledlé se šikmou čarou znamená nechané být: záměr je opuštěný, ne smazaný. V komentáři může stát proč. Klávesa U ho vezme zpět.',
+    'tips.droppedKey':            'Přepnout vyřazení',
+    'tips.droppedKeyVision':      'Nechat být',
+    'tips.collapsedCaption':      'Sbaleno',
+    'tips.collapsed':             'Kroky jsou sbalené - číslo říká, kolik jich je. Klikni nebo tapni na číslo a rozbalí se. Sbalit jde každý záměr z jeho nabídky.',
+    'tips.branchCaption':         'Větve',
+    'tips.branchCaptionVision':   'Oblasti života',
+    'tips.branch':                'Jedna oblast tvého týdne. Vše pod ní nese její barvu; přejmenuješ ji nebo přebarvíš z její nabídky.',
+    'tips.branchVision':          'Jedna oblast tvého života a pod ní to, co od ní chceš. Z nabídky ji sbalíš nebo na ni zaměříš celou mapu.',
+    'tips.commentCaption':        'Komentář',
+    'tips.commentIntro':          'Úkol má poznámku. Klikni nebo tapni na odznak a přečteš si ji či upravíš - fungují nadpisy, seznamy k odškrtání i odkazy.',
+    'tips.commentIntroVision':    'Komentář drží důvod, proč o záměr stojíš. Klikni nebo tapni na odznak a přečteš si ho či upravíš.',
+    'tips.commentKey':            'Otevřít komentář',
+    'tips.horizonCaption':        'Horizont',
+    'tips.horizon':               'Kdy to má nastat: letos, za pár let, nebo jednou. Otazník znamená, že horizont ještě chybí. Změníš ho v nabídce.',
+    'tips.levels':                'Jak detailně se mapa kreslí. Kameny ukáží to hlavní, Oblázky jdou každým tapnutím o úroveň hlouběji, Písek ukáže vše. Nic se neztratí - jen ustoupí do pozadí.',
     'tips.views':                 'Čtyři pohledy: Vize je dlouhý výhled, podle kterého se týdny plánují, Mapa pro plánování týdne, Agenda po dnech, Statistika pro výsledek.',
     'tips.gotIt':                 'Rozumím',
     'tips.disableHint':           'Tipy lze vypnout v Nastavení.',
@@ -13692,7 +13744,7 @@ const TRANSLATIONS = {
     'menu.horizon.someday':       'Jednou',
     'menu.horizon.none':          'Bez horizontu',
     'toast.letGo':                'Necháno být',
-    'toast.controlsHidden':       'Ovládání vrátíš dalším klepnutím na mapu',
+    'toast.controlsHidden':       'Ovládání vrátíš dalším tapnutím na mapu',
     'toast.takenBack':            'Vzato zpět',
     'vision.center':              'Moje vize',
     'agenda.overdue':             'Zpožděné',
@@ -13852,6 +13904,7 @@ const TRANSLATIONS = {
     'onboarding.nudgeCaption':    'Hotovo s prozkoumáváním?',
     'onboarding.nudge':           'Smaž ukázkové úkoly a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Nápověda.',
     'onboarding.nudgeDismiss':    'Zkoumat dál',
+    'onboarding.nudgeVision':     'Smaž ukázkové záměry a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Nápověda.',
     'onboarding.clearTitleVision':        'Ukázková vize',
     'onboarding.clearHelpBodyVision':     'Tahle vize začala s ukázkami. Cokoli uprav, ať je tvoje - a pak zbytek smaž.',
     'onboarding.clearExampleVision':      'Smazat ukázkové záměry',
@@ -13978,7 +14031,7 @@ const TRANSLATIONS = {
     'help.mobileTitle':           'Mobil',
     'help.mobileSwipeRight':      'V Agendě přejeď vpravo pro označení hotovo.',
     'help.mobileSwipeLeft':       'Přejeď vlevo pro rychlé možnosti.',
-    'help.mobileTapDrag':         'Klepni na uzel v Mapě a táhni.',
+    'help.mobileTapDrag':         'Tapni na uzel v Mapě a táhni.',
     'help.mobileLongPress':       'Podržením uzlu zobrazíš rychlé možnosti.',
     'help.legendTitle':           'Legenda',
     'help.appVersion':            'Verze aplikace',
@@ -14750,7 +14803,7 @@ async function saveWeek(wk, data) {
 
   // Onboarding: once the user has made the on-screen week their own, gently
   // offer to clear leftover example tasks.
-  if (wk === currentWeekKey) maybePlaygroundNudge();
+  if (isWeekInMemory(wk)) maybePlaygroundNudge();
 }
 
 async function exportAllData() {
@@ -17255,8 +17308,9 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     textX = leftX + (hasPriorityIcon ? badgeSize + gap : 0) + blockW / 2;
     // The single-line offset from the line's centre, kept for any line count.
     const badgeY = lineH * 0.25 - badgeSize / 2 - fontSize * 0.35;
-    const badge = (href, x) => g.appendChild(svgEl('use', {
+    const badge = (href, x, cls) => g.appendChild(svgEl('use', {
       href,
+      ...(cls ? { class: cls } : {}),
       width: badgeSize, height: badgeSize,
       x,
       y: badgeY,
@@ -17268,7 +17322,8 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     }
     let rightCursor = textX + blockW / 2 + gap;
     rightIcons.forEach(href => {
-      badge(href, rightCursor);
+      // The horizon badge carries a class so its tip can find it (showBadgeHint).
+      badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : undefined);
       rightCursor += badgeSize + badgeGap;
     });
   }
@@ -21750,6 +21805,7 @@ function attachNodeListeners() {
 
     // Comment badge - opens the comment dialog (same as the agenda badge)
     g.querySelectorAll('.comment-badge').forEach(btn => {
+      btn.addEventListener('mouseenter', () => showBadgeHint('comment', g, btn));
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -21835,6 +21891,10 @@ function attachNodeListeners() {
         if (el !== g) el.classList.remove('selected');
       });
       g.classList.add('selected');
+    });
+
+    g.querySelectorAll('.horizon-badge').forEach(badge => {
+      badge.addEventListener('mouseenter', () => showBadgeHint('horizon', g, badge));
     });
 
     g.querySelectorAll('.collapse-badge').forEach(badge => {
@@ -31716,8 +31776,11 @@ function clearExampleTasks() {
 // ─── Onboarding nudge ────────────────────────────────────────────────────────
 let _playgroundNudgeDone = false;   // persisted: user dismissed or cleared
 let _playgroundNudgeShown = false;  // already surfaced this session
+// The same pair for the Vision, which asks about its own examples once.
+let _visionNudgeDone = false;
+let _visionNudgeShown = false;
 
-// Count of the user's own committed tasks in the current week: non-branch,
+// Count of the user's own committed tasks in the record in view: non-branch,
 // non-demo, and not an in-progress placeholder (_editing). Excluding _editing
 // means an empty placeholder created on commit doesn't inflate the count.
 // Day and tick children (and the counter node behind them) are bookkeeping the
@@ -31740,32 +31803,57 @@ function playgroundUserNodeCount() {
 // Threshold of the user's own saved tasks before we offer cleanup.
 const PLAYGROUND_NUDGE_THRESHOLD = 7;
 
-// Show the nudge once the user has clearly started their own week (enough of
-// their own saved tasks) while untouched example tasks still remain - once only.
+// Show the nudge once the user has clearly started their own record (enough of
+// their own saved tasks or intentions) while untouched examples still remain -
+// once only, for the week and for the Vision each.
 function shouldShowPlaygroundNudge() {
-  return !isVisionInView()
-      && !_playgroundNudgeDone
-      && !_playgroundNudgeShown
+  const vision = isVisionInView();
+  return !(vision ? _visionNudgeDone : _playgroundNudgeDone)
+      && !(vision ? _visionNudgeShown : _playgroundNudgeShown)
       && hasDemoActivityNodes()
       && playgroundUserNodeCount() >= PLAYGROUND_NUDGE_THRESHOLD;
 }
 
+// The record the visible nudge was raised for: its answer belongs to that
+// record, whichever one is in view when it comes.
+let _playgroundNudgeKind = null;
+
 function dismissPlaygroundNudge(persist) {
-  _playgroundNudgeShown = true;
+  const kind = _playgroundNudgeKind || mapRecord.kind;
+  _playgroundNudgeKind = null;
+  if (kind === 'vision') _visionNudgeShown = true;
+  else _playgroundNudgeShown = true;
   const banner = document.getElementById('playground-nudge');
   if (banner) banner.classList.remove('visible');
   if (persist) {
-    _playgroundNudgeDone = true;
-    writeBoolPref(NUDGED_KEY, true);
+    if (kind === 'vision') {
+      _visionNudgeDone = true;
+      writeBoolPref(VISION_NUDGED_KEY, true);
+    } else {
+      _playgroundNudgeDone = true;
+      writeBoolPref(NUDGED_KEY, true);
+    }
     saveBranchColors();
   }
 }
 
+// A swap of records takes the nudge away unanswered: its Clear button speaks
+// for the record it was raised on. It does not come back this session.
+function hidePlaygroundNudgeOnSwap() {
+  const banner = document.getElementById('playground-nudge');
+  if (banner && banner.classList.contains('visible')) dismissPlaygroundNudge(false);
+}
+
 function maybePlaygroundNudge() {
   if (!shouldShowPlaygroundNudge()) return;
-  _playgroundNudgeShown = true;
+  _playgroundNudgeKind = mapRecord.kind;
+  if (_playgroundNudgeKind === 'vision') _visionNudgeShown = true;
+  else _playgroundNudgeShown = true;
   const banner = document.getElementById('playground-nudge');
-  if (banner) banner.classList.add('visible');
+  if (!banner) return;
+  banner.querySelectorAll('[data-i18n]')
+    .forEach(el => { el.textContent = t(recordKey(el.dataset.i18n)); });
+  banner.classList.add('visible');
 }
 
 // ─── Coachmark hints (Part B) ─────────────────────────────────────────────────
@@ -31832,31 +31920,48 @@ const HINTS = {
     ],
     matches: (node) => !!node.done,
   },
+  'dropped': {
+    captionKey: 'tips.droppedCaption',
+    priority: 2,
+    introKey: 'tips.droppedIntro',
+    keys: [
+      { k: 'X', labelKey: 'tips.droppedKey' },
+    ],
+    matches: (node) => !!node.dropped,
+  },
   'unplanned': {
     captionKey: 'tips.unplannedCaption',
-    priority: 2,
+    priority: 3,
     introKey: 'tips.unplannedIntro',
     keys: [
       { k: 'U', labelKey: 'help.toggleUnplanned' },
     ],
     matches: (node) => !!node.unplanned,
   },
+  // A fold hides the steps it teaches about, so it outranks everything a
+  // step could have taught. Only the Vision folds (setCollapsed).
+  'collapsed': {
+    captionKey: 'tips.collapsedCaption',
+    priority: 4,
+    textKey: 'tips.collapsed',
+    matches: (node) => isCollapsedInView(node) && (node.children || []).length > 0,
+  },
   'counter': {
     captionKey: 'tips.counterCaption',
-    priority: 3,
+    priority: 5,
     textKey: 'tips.counter',
     matches: (node, kids) => node.tickChild || kids.some(n => n.tickChild),
   },
   'days': {
     captionKey: 'tips.daysCaption',
-    priority: 4,
+    priority: 6,
     textKey: 'tips.days',
     matches: (node, kids) => node.dayChild || kids.some(n => n.dayChild)
       || parseTodoDays(node.label || '').size >= 1, // single-day inline token
   },
   'priority': {
     captionKey: 'tips.priorityCaption',
-    priority: 5,
+    priority: 7,
     introKey: 'tips.priorityIntro',
     keys: [
       { k: 'P', labelKey: 'help.cyclePriority' },
@@ -31865,14 +31970,14 @@ const HINTS = {
   },
   'inbox': {
     captionKey: 'tips.inboxCaption',
-    priority: 6,
+    priority: 8,
     textKey: 'tips.inbox',
     matches: (node) => !!node.inbox,
   },
   'hover-keys': {
     captionKey: 'tips.hoverCaption',
     touchCaptionKey: 'tips.hoverCaptionTouch',
-    priority: 7,
+    priority: 9,
     introKey: 'tips.hoverIntro',
     touchTextKey: 'tips.hoverTouch',
     keys: [
@@ -31882,9 +31987,32 @@ const HINTS = {
     ],
     matches: () => true, // the fallback card: every task qualifies
   },
+  // A branch never competes with the task hints: hoverHintId hands it this
+  // card on its own.
+  'branch': {
+    captionKey: 'tips.branchCaption',
+    priority: 10,
+    textKey: 'tips.branch',
+  },
+  // The two badge cards are anchored to a badge inside a node, so they teach
+  // the badge even on a node another card has already explained
+  // (showBadgeHint).
+  'comment': {
+    captionKey: 'tips.commentCaption',
+    priority: 11,
+    introKey: 'tips.commentIntro',
+    keys: [
+      { k: 'C', labelKey: 'tips.commentKey' },
+    ],
+  },
+  'horizon': {
+    captionKey: 'tips.horizonCaption',
+    priority: 12,
+    textKey: 'tips.horizon',
+  },
   'undo': {
     captionKey: 'tips.undoCaption',
-    priority: 8,
+    priority: 13,
     introKey: 'tips.undoIntro',
     keys: [
       { k: () => `${platformKeys().mod} + Z`, labelKey: 'help.undo' },
@@ -31893,7 +32021,7 @@ const HINTS = {
   },
   'views': {
     captionKey: 'tips.viewsCaption',
-    priority: 9,
+    priority: 14,
     introKey: 'tips.views',
     keys: [
       { k: 'V', labelKey: 'help.visionView' },
@@ -31904,7 +32032,7 @@ const HINTS = {
   },
   'levels': {
     captionKey: 'tips.levelsCaption',
-    priority: 10,
+    priority: 15,
     introKey: 'tips.levels',
     keys: [
       { k: 'W', labelKey: 'help.cycleViewLevel' },
@@ -31912,17 +32040,17 @@ const HINTS = {
   },
   'root': {
     captionKey: 'tips.rootCaption',
-    priority: 15,
+    priority: 20,
     textKey: 'tips.root',
   },
   'signin': {
     captionKey: 'tips.signInCaption',
-    priority: 14,
+    priority: 19,
     textKey: 'tips.signIn',
   },
   'weeknav': {
     captionKey: 'tips.weekNavCaption',
-    priority: 13,
+    priority: 18,
     introKey: 'tips.weekNav',
     keys: [
       { k: '[  ]', labelKey: 'tips.weekNavKeysLabel' },
@@ -31931,7 +32059,7 @@ const HINTS = {
   },
   'quickadd': {
     captionKey: 'tips.quickAddCaption',
-    priority: 12,
+    priority: 17,
     introKey: 'tips.quickAdd',
     keys: [
       { k: 'Q', labelKey: 'help.featureQuickAddLead' },
@@ -31939,7 +32067,7 @@ const HINTS = {
   },
   'dayfilter': {
     captionKey: 'tips.dayFilterCaption',
-    priority: 11,
+    priority: 16,
     introKey: 'tips.dayFilter',
     keys: [
       { k: '1–7', labelKey: 'help.filterDay' },
@@ -31949,12 +32077,12 @@ const HINTS = {
   },
   'vision': {
     captionKey: 'tips.visionCaption',
-    priority: 16,
+    priority: 21,
     textKey: 'tips.vision',
   },
   'horizonfilter': {
     captionKey: 'tips.horizonFilterCaption',
-    priority: 17,
+    priority: 22,
     introKey: 'tips.horizonFilter',
     keys: [
       { k: '1', labelKey: 'menu.horizon.year' },
@@ -31983,6 +32111,7 @@ function hintIdsByPriority() {
 // field in HINTS rather than an if-chain.
 function hoverHintId(node) {
   if (!node) return null;
+  if (node.type === 'branch') return 'branch';
   if (node.type !== 'activity' && node.type !== 'counter') return null;
 
   const kids = (node.children || []).map(findNode).filter(Boolean);
@@ -32016,7 +32145,10 @@ function replayTips() {
 
 // Pure gate - fire iff tips on, none showing, hint unseen, and registered.
 function shouldShowHint(id) {
-  return _tipsEnabled && !_coachmarkVisible && !isHintSeen(id) && !!HINTS[id];
+  return !_coachmarkVisible && shouldShowHintIgnoringVisible(id);
+}
+function shouldShowHintIgnoringVisible(id) {
+  return _tipsEnabled && !isHintSeen(id) && !!HINTS[id];
 }
 
 function positionCoachmark(cm, anchorEl) {
@@ -32088,7 +32220,7 @@ function renderCoachmarkContent(hint) {
       const row = document.createElement('div');
       row.className = 'help-row';
       const label = document.createElement('span');
-      label.textContent = t(labelKey);
+      label.textContent = t(recordKey(labelKey));
       const kbd = document.createElement('kbd');
       kbd.textContent = (typeof k === 'function') ? k() : k;
       row.appendChild(label);
@@ -32281,6 +32413,14 @@ function armNodeTouchHintGate() {
     if (coachmarkKeysApply() || !_tipsEnabled) return;
     const g = e.target.closest && e.target.closest('.node-group');
     if (!g) return;
+    const badge = badgeHintOf(e.target);
+    if (badge && !isHintSeen(badge.id)) {
+      maybeShowHint(badge.id, g, badge.el);
+      markHintSeen(badge.id);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const nodeId = g.dataset.id;
     const id = (nodeId === 'center') ? 'root' : hoverHintId(findNode(nodeId));
     if (!id || isHintSeen(id)) return;
@@ -32305,6 +32445,31 @@ function flushPendingHint() {
     : pending.anchorEl;
   if (!el || el.isConnected === false) return; // anchor gone - nothing to point at
   maybeShowHint(pending.id, el, pending.pulseTarget);
+}
+
+// The badge a tap or hover landed on, and the card that teaches it.
+function badgeHintOf(target) {
+  if (!target || !target.closest) return null;
+  const comment = target.closest('.comment-badge');
+  if (comment) return { id: 'comment', el: comment };
+  const horizon = target.closest('.horizon-badge');
+  if (horizon) return { id: 'horizon', el: horizon };
+  return null;
+}
+
+// A badge sits inside its node, so the pointer reaches the node first and the
+// node's own card is already up when the badge asks. The badge is the more
+// specific target and wins: the node's card steps aside unread and comes back
+// on a later hover. The bubble anchors on the node (it survives a re-render),
+// the ring on the badge.
+function showBadgeHint(id, nodeEl, badgeEl) {
+  if (!shouldShowHintIgnoringVisible(id)) return;
+  const cm = document.getElementById('coachmark');
+  if (_coachmarkVisible && cm && cm._hintId !== id
+      && _coachmarkAnchorId && _coachmarkAnchorId === nodeEl.dataset.id) {
+    hideCoachmark();
+  }
+  maybeShowHint(id, nodeEl, badgeEl);
 }
 
 // Entry point from trigger sites.
@@ -32342,6 +32507,7 @@ window.addEventListener('load', async () => {
   currentLang = resolveBootLang();
   await maybeSeedPlayground();
   _playgroundNudgeDone = readBoolPref(NUDGED_KEY, false);
+  _visionNudgeDone = readBoolPref(VISION_NUDGED_KEY, false);
   _tipsEnabled = readBoolPref(TIPS_ON_KEY, true);
   _tipsSeen = readTipsSeen();
   if (typeof syncTipsToggleUI === 'function') syncTipsToggleUI();

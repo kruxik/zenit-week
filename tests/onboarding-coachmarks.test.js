@@ -110,7 +110,7 @@ describe('Coachmark hints - engine + seam (PB1)', () => {
     });
 
     it('orders the competing hints by priority, lowest first', () => {
-      expect(hintIdsByPriority()).toEqual(['done', 'unplanned', 'counter', 'days', 'priority', 'inbox', 'hover-keys']);
+      expect(hintIdsByPriority()).toEqual(['done', 'dropped', 'unplanned', 'collapsed', 'counter', 'days', 'priority', 'inbox', 'hover-keys']);
     });
 
     it('state outranks syntax: an unplanned counter or day task teaches unplanned', () => {
@@ -171,10 +171,30 @@ describe('Coachmark hints - engine + seam (PB1)', () => {
       expect(hoverHintId(_state.get().nodes[0])).toBe('hover-keys');
     });
 
-    it('teaches nothing for branches, the centre, or a missing node', () => {
+    it('teaches a branch its own card, and nothing for a missing node', () => {
       _state.set({ nodes: [{ id: 'work', type: 'branch', children: [] }] });
-      expect(hoverHintId(_state.get().nodes[0])).toBe(null);
+      expect(hoverHintId(_state.get().nodes[0])).toBe('branch');
       expect(hoverHintId(null)).toBe(null);
+    });
+
+    it('returns "dropped" for a dropped task, over priority', () => {
+      _state.set({ nodes: [mk({ children: [], label: 'Run a marathon', dropped: true, priority: 'high' })] });
+      expect(hoverHintId(_state.get().nodes[0])).toBe('dropped');
+    });
+
+    it('returns "collapsed" for a folded intention with steps, over priority', () => {
+      _state.set({ nodes: [
+        mk({ collapsed: true, priority: 'critical' }),
+        { id: 'c', type: 'activity', parent: 'x', label: 'Step', children: [] },
+      ] });
+      expect(hoverHintId(_state.get().nodes[0])).toBe('collapsed');
+    });
+
+    it('keeps the badge cards (comment, horizon) and the branch card out of the competition', () => {
+      ['comment', 'horizon', 'branch'].forEach(id => {
+        expect(shouldShowHint(id)).toBe(true);
+        expect(hintIdsByPriority()).not.toContain(id);
+      });
     });
   });
 });
