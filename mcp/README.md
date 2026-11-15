@@ -99,13 +99,13 @@ The agent can talk to several Zenit Week sites at once, for example production a
 
 ### Working on the server itself
 
-A development copy of the app may speak a newer protocol than the published server. Register a second server from your clone, scoped to that folder only:
+A development copy of the app may speak a newer protocol than the published server. A copy served by `vercel dev` (`npm run dev:tunnel`) installs its own server: in its Settings > AI the copied command registers `zenit-week-dev`, running `mcp/server.js` from your clone, for every folder (`--scope user`), and adds the tunnel's site. Without `vercel dev`, register it by hand:
 
 ```sh
-cd /path/to/zenit-week && claude mcp add zenit-week-dev -- node mcp/server.js
+claude mcp add --scope user zenit-week-dev -- node /path/to/zenit-week/mcp/server.js
 ```
 
-It takes its own port next to the published one. Your dev tab connects to both: a published server that speaks another protocol is listed in Settings as needing an update, for that server only, and the dev server pairs normally. Pairings are per site, so your production pairing is untouched.
+A server run from a clone shows as "Server 1.2.0 (dev)" in Settings, and reports `1.2.0-dev` to the agent app. It takes its own port next to the published one. Your dev tab connects to both: a published server that speaks another protocol is listed in Settings as needing an update, for that server only, and the dev server pairs normally. Pairings are per site, so your production pairing is untouched.
 
 ## What the agent can do
 

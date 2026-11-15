@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-cNSKX9pdeBhSLspc3cZtLlHAZbU2HbIJ75h8SskjAT0=';
+               'sha256-Wa+DV5luKFnpA8btuVCvBCy5pl2pgacawh+xezH6mAI=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -29662,13 +29662,36 @@ const BRIDGE_NPX_ARGS = ['-y', 'zenit-week-mcp@1'];
 // The latest Claude Desktop extension, attached to each mcp-v<version> release.
 const BRIDGE_DESKTOP_EXTENSION_URL = 'https://github.com/kruxik/zenit-week/releases/latest/download/zenit-week.mcpb';
 const BRIDGE_NPX = `npx ${BRIDGE_NPX_ARGS.join(' ')}`;
+// The production site. Any other site is a dev copy, which installs the agent
+// server from its own checkout: the published package may be older than the
+// page and not know its tools. `vercel dev` names that checkout's server at
+// /api/dev-mcp; null until it answers, and stays null when nothing does (a
+// preview deployment, a static server), which keeps the published package.
+const BRIDGE_PRODUCTION_ORIGIN = /^https:\/\/(www\.)?zenitweek\.com$/;
+let bridgeDevServerPath = null;
+async function loadBridgeDevServer(origin = location.origin) {
+  if (BRIDGE_PRODUCTION_ORIGIN.test(origin)) return;
+  try {
+    const res = await fetch('/api/dev-mcp', { cache: 'no-store', headers: { 'ngrok-skip-browser-warning': '1' } });
+    const body = res.ok ? await res.json() : null;
+    // The path goes into a quoted shell argument: refuse anything that could leave it.
+    if (typeof body?.server === 'string' && /^[^"`$!\n]+\.js$/.test(body.server)) bridgeDevServerPath = body.server;
+  } catch { /* no dev endpoint: the published package stays */ }
+}
+// The server to install: the published package, or on a dev copy this
+// checkout's server, under its own name so it sits next to the published one.
+function bridgeServer(dev = bridgeDevServerPath) {
+  return dev
+    ? { name: 'zenit-week-dev', command: 'node', args: [dev], run: `node "${dev}"` }
+    : { name: 'zenit-week', command: 'npx', args: BRIDGE_NPX_ARGS, run: BRIDGE_NPX };
+}
 // The one-line add command of each agent app with its own CLI. Gemini CLI takes
 // no `-y`: it would read it as its own --yolo, and npx needs none without a terminal.
 const BRIDGE_ADD_CMDS = {
-  'claude-code': `claude mcp add --scope user zenit-week -- ${BRIDGE_NPX}`,
-  codex: `codex mcp add zenit-week -- ${BRIDGE_NPX}`,
-  gemini: 'gemini mcp add --scope user zenit-week npx zenit-week-mcp@1',
-  grok: `grok mcp add zenit-week -- ${BRIDGE_NPX}`,
+  'claude-code': s => `claude mcp add --scope user ${s.name} -- ${s.run}`,
+  codex: s => `codex mcp add ${s.name} -- ${s.run}`,
+  gemini: s => `gemini mcp add --scope user ${s.name} ${s.command === 'npx' ? 'npx zenit-week-mcp@1' : s.run}`,
+  grok: s => `grok mcp add ${s.name} -- ${s.run}`,
 };
 // The sites the server accepts without `origins add` (mcp/core.js isAllowedOrigin).
 const BRIDGE_BUILT_IN_ORIGIN = /^(https:\/\/(www\.)?zenitweek\.com|http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?)$/;
@@ -29677,7 +29700,12 @@ const BRIDGE_BUILT_IN_ORIGIN = /^(https:\/\/(www\.)?zenitweek\.com|http:\/\/(loc
 // fish alike) it adds only when `claude mcp get` finds none; Windows
 // PowerShell 5 has no `||`, so there the plain command stays.
 const BRIDGE_ADD_IF_MISSING = {
-  'claude-code': 'claude mcp get zenit-week >/dev/null 2>&1',
+  'claude-code': s => `claude mcp get ${s.name} >/dev/null 2>&1`,
+};
+// A dev copy replaces its user-scope server instead: `claude mcp get` also finds
+// a project or local `zenit-week-dev`, and would skip the add for every other folder.
+const BRIDGE_REPLACE_DEV = {
+  'claude-code': s => `claude mcp remove --scope user ${s.name} >/dev/null 2>&1;`,
 };
 function bridgeIsWindows() {
   return navigator.userAgentData?.platform
@@ -29688,17 +29716,38 @@ function bridgeIsWindows() {
 // (an ngrok dev tunnel) it also adds that site, so the server lets it connect.
 // The lists run left to right (`a || b && c` is `(a || b) && c` in every shell
 // above), so the site is added after the agent is in place.
-function bridgeAddCmd(agent, origin = location.origin, windows = bridgeIsWindows()) {
-  const check = !windows && BRIDGE_ADD_IF_MISSING[agent];
-  const cmd = check ? `${check} || ${BRIDGE_ADD_CMDS[agent]}` : BRIDGE_ADD_CMDS[agent];
+function bridgeAddCmd(agent, origin = location.origin, windows = bridgeIsWindows(), dev = bridgeDevServerPath) {
+  const server = bridgeServer(dev);
+  const add = BRIDGE_ADD_CMDS[agent](server);
+  const replace = !windows && dev && BRIDGE_REPLACE_DEV[agent]?.(server);
+  if (replace) {
+    // `a; b && c` is `a; (b && c)`: the old entry goes either way, the site after the add.
+    const cmd = `${replace} ${add}`;
+    if (BRIDGE_BUILT_IN_ORIGIN.test(origin) || !/^https:\/\//.test(origin)) return cmd;
+    return `${cmd} && ${server.run} origins add ${origin}`;
+  }
+  const check = !windows && BRIDGE_ADD_IF_MISSING[agent]?.(server);
+  const cmd = check ? `${check} || ${add}` : add;
   if (BRIDGE_BUILT_IN_ORIGIN.test(origin) || !/^https:\/\//.test(origin)) return cmd;
-  const addSite = `${BRIDGE_NPX} origins add ${origin}`;
+  const addSite = `${server.run} origins add ${origin}`;
   return check ? `${cmd} && ${addSite}` : `${addSite} && ${cmd}`;
 }
-const BRIDGE_SERVER_JSON = { command: 'npx', args: BRIDGE_NPX_ARGS };
-const BRIDGE_OTHER_CONFIG = JSON.stringify({ mcpServers: { 'zenit-week': BRIDGE_SERVER_JSON } }, null, 2);
-const BRIDGE_CURSOR_LINK = `cursor://anysphere.cursor-deeplink/mcp/install?name=zenit-week&config=${btoa(JSON.stringify(BRIDGE_SERVER_JSON))}`;
-const BRIDGE_VSCODE_LINK = `https://vscode.dev/redirect?url=${encodeURIComponent(`vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'zenit-week', ...BRIDGE_SERVER_JSON }))}`)}`;
+function bridgeServerJson(dev = bridgeDevServerPath) {
+  const { name, command, args } = bridgeServer(dev);
+  return { name, json: { command, args } };
+}
+function bridgeOtherConfig() {
+  const { name, json } = bridgeServerJson();
+  return JSON.stringify({ mcpServers: { [name]: json } }, null, 2);
+}
+function bridgeCursorLink() {
+  const { name, json } = bridgeServerJson();
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=${name}&config=${btoa(JSON.stringify(json))}`;
+}
+function bridgeVscodeLink() {
+  const { name, json } = bridgeServerJson();
+  return `https://vscode.dev/redirect?url=${encodeURIComponent(`vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name, ...json }))}`)}`;
+}
 
 // Up to two letters for an agent's badge: "claude-code" -> "CC", "cursor" -> "C".
 function bridgeInitials(name) {
@@ -29811,6 +29860,8 @@ function renderBridgeStatus() {
 function bridgeAgentSub(a) {
   const latest = BRIDGE_SERVER_LATEST;
   if (!a.version) return t('bridge.agent.behindUnknown', { latest });
+  // A server run from a checkout says so: "Server 1.2.0 (dev)".
+  a = a.install === 'repo' ? { ...a, version: `${a.version} (dev)` } : a;
   if (a.update === 'needed' || a.update === 'available') return t('bridge.agent.behind', { version: a.version, latest });
   if (a.update === 'reload') return t('bridge.agent.ahead', { version: a.version });
   return t('bridge.agent.connectedVersion', { version: a.version });
@@ -29846,18 +29897,26 @@ function _bridgeFollow(href) {
 // picker and the one button follow the choice.
 const BRIDGE_GUIDE = {
   'claude-desktop': { note: 'bridge.guide.desktopNote', label: 'bridge.guide.download', run: () => _bridgeFollow(BRIDGE_DESKTOP_EXTENSION_URL) },
+  // A dev copy: the extension is the published server, so Claude Desktop takes the config instead.
+  'claude-desktop-dev': { note: 'bridge.guide.otherNote', label: 'bridge.guide.copyConfig', run: () => _bridgeCopy(bridgeOtherConfig()) },
   'claude-code': { note: 'bridge.guide.codeNote', label: 'bridge.guide.copyCommand', run: () => _bridgeCopy(bridgeAddCmd('claude-code')) },
   codex: { note: 'bridge.guide.codexNote', label: 'bridge.guide.copyCommand', run: () => _bridgeCopy(bridgeAddCmd('codex')) },
   gemini: { note: 'bridge.guide.geminiNote', label: 'bridge.guide.copyCommand', run: () => _bridgeCopy(bridgeAddCmd('gemini')) },
   grok: { note: 'bridge.guide.grokNote', label: 'bridge.guide.copyCommand', run: () => _bridgeCopy(bridgeAddCmd('grok')) },
-  cursor: { note: 'bridge.guide.cursorNote', label: 'bridge.guide.addCursor', run: () => _bridgeFollow(BRIDGE_CURSOR_LINK) },
-  devin: { note: 'bridge.guide.devinNote', label: 'bridge.guide.copyConfig', run: () => _bridgeCopy(BRIDGE_OTHER_CONFIG) },
-  vscode: { note: 'bridge.guide.vscodeNote', label: 'bridge.guide.addVscode', run: () => _bridgeFollow(BRIDGE_VSCODE_LINK) },
-  other: { note: 'bridge.guide.otherNote', label: 'bridge.guide.copyConfig', run: () => _bridgeCopy(BRIDGE_OTHER_CONFIG) },
+  cursor: { note: 'bridge.guide.cursorNote', label: 'bridge.guide.addCursor', run: () => _bridgeFollow(bridgeCursorLink()) },
+  devin: { note: 'bridge.guide.devinNote', label: 'bridge.guide.copyConfig', run: () => _bridgeCopy(bridgeOtherConfig()) },
+  vscode: { note: 'bridge.guide.vscodeNote', label: 'bridge.guide.addVscode', run: () => _bridgeFollow(bridgeVscodeLink()) },
+  other: { note: 'bridge.guide.otherNote', label: 'bridge.guide.copyConfig', run: () => _bridgeCopy(bridgeOtherConfig()) },
 };
 
+function bridgeGuideEntry() {
+  const app = document.getElementById('bridge-guide-app').value;
+  if (app === 'claude-desktop' && bridgeDevServerPath) return BRIDGE_GUIDE['claude-desktop-dev'];
+  return BRIDGE_GUIDE[app] || BRIDGE_GUIDE['claude-code'];
+}
+
 function renderBridgeGuide() {
-  const entry = BRIDGE_GUIDE[document.getElementById('bridge-guide-app').value] || BRIDGE_GUIDE['claude-code'];
+  const entry = bridgeGuideEntry();
   document.getElementById('bridge-guide-note').textContent = t(entry.note);
   document.getElementById('bridge-guide-action').textContent = t(entry.label);
 }
@@ -29895,6 +29954,8 @@ function initBridgeSettings() {
     return;
   }
   onBridgeStatus(renderBridgeStatus);
+  // A dev copy learns its checkout's server before anyone copies a command.
+  loadBridgeDevServer().then(renderBridgeGuide);
 
   document.getElementById('bridge-toggle').addEventListener('click', () => {
     const rec = loadBridgeRecord();
@@ -29908,7 +29969,7 @@ function initBridgeSettings() {
   });
   document.getElementById('bridge-guide-app').addEventListener('change', renderBridgeGuide);
   document.getElementById('bridge-guide-action').addEventListener('click', () => {
-    BRIDGE_GUIDE[document.getElementById('bridge-guide-app').value]?.run();
+    bridgeGuideEntry().run();
   });
   document.getElementById('bridge-agents').addEventListener('click', e => {
     const btn = e.target.closest?.('[data-agent-action]');

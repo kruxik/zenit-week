@@ -1192,6 +1192,15 @@ describe('agent add commands follow the site', () => {
     expect(bridgeAddCmd('gemini', 'https://abc.ngrok-free.dev'))
       .toBe('npx -y zenit-week-mcp@1 origins add https://abc.ngrok-free.dev && gemini mcp add --scope user zenit-week npx zenit-week-mcp@1');
   });
+  test('a dev copy installs its own checkout as zenit-week-dev, not the published package', () => {
+    const dev = '/Users/dev/zenit-week/mcp/server.js';
+    const add = `claude mcp add --scope user zenit-week-dev -- node "${dev}"`;
+    const replace = 'claude mcp remove --scope user zenit-week-dev >/dev/null 2>&1;';
+    expect(bridgeAddCmd('claude-code', 'https://abc.ngrok-free.dev', false, dev))
+      .toBe(`${replace} ${add} && node "${dev}" origins add https://abc.ngrok-free.dev`);
+    expect(bridgeAddCmd('claude-code', 'http://localhost:3000', false, dev)).toBe(`${replace} ${add}`);
+    expect(bridgeAddCmd('gemini', 'http://localhost:3000', false, dev)).toBe(`gemini mcp add --scope user zenit-week-dev node "${dev}"`);
+  });
 });
 
 describe('server version (mcp-updates.md section 5)', () => {

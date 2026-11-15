@@ -91,7 +91,8 @@ let registry = mergeManifests(START);
 let listChangedNote = false;
 
 const mcp = new Server(
-  { name: 'zenit-week', version: VERSION },
+  // Run from a checkout it says so to the agent app too, as the page does.
+  { name: 'zenit-week', version: INSTALL === 'repo' ? `${VERSION}-dev` : VERSION },
   {
     capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: true } },
     instructions: START.instructions,
