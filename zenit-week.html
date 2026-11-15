@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-rO9kdUZyGy2aAeKE8p27b2dR5rmmBwAGfworEwRkFtY=';
+               'sha256-eJ0yTIHKqeuTMtvcNFqN9/wsz7cbPvzWfuAtRlNQpl0=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -2551,12 +2551,6 @@ function isProductionHost(hostname) {
   }
   .stats-trend-svg { width: 100%; height: auto; display: block; margin-top: 4px; }
   #stats-section-trend .stats-legend { margin-top: 10px; }
-  .stats-trend-note {
-    color: var(--text-placeholder);
-    font-size: var(--font-sm);
-    text-align: center;
-    padding: 8px 0;
-  }
 
   /* Mobile lean: drop ④ timeline and collapse ① to two columns - donut (+ legend stacked
      one item per line) on the left, completion headlines on the right; ② bars and ③ balance
@@ -2612,6 +2606,10 @@ function isProductionHost(hostname) {
     text-align: center;
   }
   .empty-state .daily-log-empty { padding: 0; }
+  /* Inline variant for one section inside a filled view (the Stats flow chart). */
+  .empty-state.compact { min-height: 0; padding: 28px 0 12px; gap: 6px; }
+  .empty-state.compact .empty-state-icon { font-size: var(--font-display); margin-bottom: 0; }
+  .empty-state.compact .daily-log-empty { font-size: var(--font-lg); }
   .empty-state-icon {
     font-size: var(--font-hero);
     color: var(--text-placeholder);
@@ -13387,6 +13385,7 @@ const TRANSLATIONS = {
     'stats.trendRange':           '{n}W',
     'stats.trendRangeAria':       'Show the last {n} weeks',
     'stats.trendNoData':          'No earlier weeks to compare yet.',
+    'stats.trendNoDataHint':      'The flow fills in once two weeks hold tasks.',
     'stats.weekPrefix':           'W',
     'stats.trendTotal':           'Total',
     'help.title':                 'Help & Hotkeys',
@@ -13964,6 +13963,7 @@ const TRANSLATIONS = {
     'stats.trendRange':           '{n}T',
     'stats.trendRangeAria':       'Zobrazit posledních {n} týdnů',
     'stats.trendNoData':          'Zatím není s čím srovnávat.',
+    'stats.trendNoDataHint':      'Graf se vyplní, jakmile budou úkoly aspoň ve dvou týdnech.',
     'stats.weekPrefix':           'T',
     'stats.trendTotal':           'Celkem',
     'help.title':                 'Nápověda & klávesové zkratky',
@@ -20662,9 +20662,8 @@ async function _renderStatsTrendSection() {
     if (prevShape && prevShape.length !== weeks.length) prevShape = null;
     shownWeeks = weeks;
     if (weeks.filter(w => w.stats).length < 2) {
-      const note = document.createElement('div');
-      note.className = 'stats-trend-note';
-      note.textContent = t('stats.trendNoData');
+      const note = buildEmptyState('calendar-stats', 'stats.trendNoData', 'stats.trendNoDataHint');
+      note.classList.add('compact');
       chart.appendChild(note);
       prevShape = null;
       return;
