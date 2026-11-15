@@ -56,4 +56,26 @@ describe('taperedPathD', () => {
     expect(cCount).toBe(2);
     expect(lCount).toBe(1);
   });
+
+  test('a root edge leaves the ring at the point facing its child, along the radius', () => {
+    const r = 150;
+    const d = taperedPathD(0, 0, 300, -400, 12, 8, false, undefined, r);
+    expect(d).not.toContain('NaN');
+    const n = d.match(/-?[\d.]+(e-?\d+)?/g).map(Number);
+    // Start of the top edge and end of the bottom edge straddle the ring point.
+    const [sx, sy] = [n[0], n[1]];
+    const [ex, ey] = [n[n.length - 2], n[n.length - 1]];
+    const mx = (sx + ex) / 2, my = (sy + ey) / 2;
+    expect(Math.hypot(mx, my)).toBeCloseTo(r, 5);
+    expect(mx / my).toBeCloseTo(300 / -400, 5);
+    // First control point continues outward along the same radius.
+    const [cx, cy] = [n[2], n[3]];
+    expect(Math.hypot(cx, cy)).toBeGreaterThan(Math.hypot(sx, sy));
+  });
+
+  test('a dropped root edge is dashed along the same radial curve', () => {
+    const d = taperedPathD(0, 0, -300, 200, 12, 8, true, undefined, 150);
+    expect(d).not.toContain('NaN');
+    expect((d.match(/M /g) || []).length).toBeGreaterThan(1);
+  });
 });
