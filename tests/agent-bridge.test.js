@@ -1164,7 +1164,7 @@ describe('vision', () => {
     expect(_state.getMapKind()).toBe('week');
     expect(v.branches[0].intentions[0]).toEqual({
       id: 'nv1', label: 'Live by the sea', priority: 'normal', horizon: null,
-      letGo: false, letGoAt: null, comments: '', children: [],
+      letGo: false, letGoAt: null, achieved: false, achievedAt: null, comments: '', children: [],
     });
   });
 
@@ -1276,6 +1276,45 @@ describe('vision', () => {
       await expect(codeOf(call('set_status', { id: 'nv1', status: s }))).resolves.toBe('wrong_type');
     }
     expect(node('nv1').done).toBeFalsy();
+  });
+
+  test('set_status achieved: a goal with a horizon is achieved, shown in zenit://vision; undone takes it back', async () => {
+    await call('open_vision', {});
+    await call('set_horizon', { id: 'nv1', horizon: 'year' });
+    const depth = visionUndo();
+    const r = await call('set_status', { id: 'nv1', status: 'achieved' });
+    expect(r).toMatchObject({ id: 'nv1', achieved: true, letGo: false });
+    expect(typeof r.achievedAt).toBe('string');
+    expect(visionUndo()).toBe(depth + 1);
+    const again = await call('set_status', { id: 'nv1', status: 'achieved' });
+    expect(again.achievedAt).toBe(r.achievedAt);
+    expect(visionUndo()).toBe(depth + 1);
+    const v = await call('read_vision', {});
+    expect(v.branches[0].intentions[0]).toMatchObject({ achieved: true, achievedAt: r.achievedAt });
+    const back = await call('set_status', { id: 'nv1', status: 'undone' });
+    expect(back).toMatchObject({ achieved: false, achievedAt: null, letGo: false });
+  });
+
+  test('set_status achieved is wrong_type on an intention without a horizon, and on a week', async () => {
+    await call('open_vision', {});
+    const e = await call('set_status', { id: 'nv1', status: 'achieved' }).catch(x => x);
+    expect(e.code).toBe('wrong_type');
+    expect(e.message).toMatch(/horizon/);
+    expect(node('nv1').achieved).toBeFalsy();
+    expect(visionUndo()).toBe(0);
+    await call('open_week', { week: WK });
+    const id = addActivity('Gym');
+    await expect(codeOf(call('set_status', { id, status: 'achieved' }))).resolves.toBe('wrong_type');
+  });
+
+  test('achieved and let go exclude each other through set_status', async () => {
+    await call('open_vision', {});
+    await call('set_horizon', { id: 'nv1', horizon: 'someday' });
+    await call('set_status', { id: 'nv1', status: 'achieved' });
+    const dropped = await call('set_status', { id: 'nv1', status: 'dropped' });
+    expect(dropped).toMatchObject({ letGo: true, achieved: false, achievedAt: null });
+    const achieved = await call('set_status', { id: 'nv1', status: 'achieved' });
+    expect(achieved).toMatchObject({ letGo: false, letGoAt: null, achieved: true });
   });
 
   test('week-only tools are wrong_type while the Vision is in view', async () => {

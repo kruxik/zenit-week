@@ -242,11 +242,11 @@ Tool results return the affected node in the same shape so the agent does not ne
 
 ```
 { branches: [{ id, label, color, intentions: [
-    { id, label, priority, horizon, letGo, letGoAt, comments,
+    { id, label, priority, horizon, letGo, letGoAt, achieved, achievedAt, comments,
       children: [ ...same shape... ] } ] }] }
 ```
 
-`horizon` is `year`, `years`, `someday` or null; `letGo` / `letGoAt` are the node's `dropped` / `droppedAt`. `collapsed`, positions and stamps are omitted. Tool results on a vision node return it in this shape.
+`horizon` is `year`, `years`, `someday` or null; `letGo` / `letGoAt` are the node's `dropped` / `droppedAt`; `achieved` / `achievedAt` say a goal was reached (never both with `letGo`). `collapsed`, positions and stamps are omitted. Tool results on a vision node return it in this shape.
 
 ## 9. Wire protocol (page <-> server)
 

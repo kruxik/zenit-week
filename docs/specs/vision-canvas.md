@@ -53,6 +53,7 @@ Nodes carry the week's node shape with the fields below. Everything not listed h
 | 2 | `priority` | As on a week: how much this matters. Drives the layout scale exactly as today. |
 | 3 | `comments` | As on a week. The same grammar, the same editor, the same `tokenizeComment`. On the Vision it is the body of the node, not a side note. |
 | 4 | `dropped`, `droppedAt` | **Let go.** An intention the user has consciously given up without erasing it. Reuses the Dropped mechanism whole: cascade, `syncStatusUp`, the 45% opacity, the slash and the badge. The context menu and the toast call it *Let go* (section 5). |
+| 4a | `achieved`, `achievedAt` | **Achieved** (added 2026-11-15). A goal the user has reached. Only on an intention with a horizon, its own or inherited (`canBeAchieved`): that is what tells a goal from a habit or a vision, which never end. Exclusive with `dropped` at every write site (`markAchieved` clears Let go, `markDropped` clears Achieved; a stored node carrying both keeps Let go). Never cascades and never rolls up: a goal is reached when the user says so. `rollUpOutcome` does not let go of an achieved parent when its last sub-step is let go. Content (`touchNode`). |
 | 5 | `horizon` | New, optional. One of `year`, `years`, `someday`, or absent. A time tag, not a status. Rendered as a badge icon (section 4.3a, row 5); a sub-intention without its own inherits its parent's for filtering. |
 | 6 | `collapsed` | New, optional, layout only (`touchLayout`, section 3.5). Children are not drawn; the node carries a count badge. |
 | 7 | `offX`, `offY`, `side`, `_ts`, `_posTs` | As on a week. `mergeWeekData` handles them unchanged. |
@@ -64,7 +65,7 @@ Nodes carry the week's node shape with the fields below. Everything not listed h
 | # | Rule |
 |---|---|
 | V1 | The vision record is a valid input to `mergeWeekData`, `rebuildNodeMap`, `syncBranchConfig`, `computeLayout`, `render`, `updateNodeUI` and `takeSnapshot` without a `kind` check inside any of them. Where those functions look at week-only fields (`done`, day leaves, ticks) they find them absent and draw an open, leafless node, which is the correct picture. |
-| V2 | `dropped` and `horizon` are independent. A let-go intention keeps its horizon. |
+| V2 | `dropped` and `horizon` are independent. A let-go intention keeps its horizon. An achieved intention keeps its achievement if its horizon is later cleared. |
 | V3 | `collapsed` is a layout fact. It never bumps `_ts`, never promotes the node's content on merge, and is read from the higher `_posTs` like `offX`. |
 | V4 | Branch ids on the Vision are `genId()` UUIDs. They never equal a week's branch id, so `BRANCH_COLORS` and `BRANCH_CONFIG` (global, keyed by branch id) hold the Vision's branches beside the week's with no namespace. |
 | V5 | The record has no center node; the center is virtual as on a week. Its label is `t('vision.center')`, never persisted. |
@@ -170,6 +171,7 @@ The Vision draws with the week's renderer. Differences, all in existing hooks:
 | 1 | Center | Label from i18n, no ring. |
 | 2 | Horizon | A right-hand badge icon per horizon (section 4.3a, row 5), never text on the label and never written into `label`. |
 | 3 | Let go | The Dropped drawing unchanged: branch colour at 45%, diagonal slash, ⊘ badge. |
+| 3a | Achieved | Muted fill and label as Let go, but no slash: a gold outline (`ACHIEVED_ACCENT`, `#B7791F` light / `#F2C14E` dark), a gold trophy badge and a last label line *Achieved 15 Nov 2026* / *Dosaženo 15. 11. 2026* in gold. The edge into it keeps the branch colour. An achieved leaf gives the aurora no light, as a let-go one does: the ring is what is still ahead. |
 | 4 | Collapsed | Count badge in the "+" disc's place, branch colour, white numeral. |
 | 5 | Focus | Non-focused branches at Dropped opacity, no slash, no badge. |
 | 6 | Comment indicator | As today. Clicking it opens the editor, as today. |
@@ -216,7 +218,8 @@ Gating runs on `mapRecord.kind`, before the node-type rules, the way `agendaEntr
 | 4 | `ctx-prio-*` | activity | as today |
 | 5 | `ctx-horizon-year` / `-years` / `-someday` / `-none` | activity, current value hidden | This year / Letos · In a few years / Za pár let · Someday / Jednou · No horizon / Bez horizontu |
 | 6 | `ctx-dropped` | open activity | **Let go** / **Nechat být** (the same element, relabelled through `t()` when `mapRecord.kind === 'vision'`) |
-| 7 | `ctx-undone` | let-go activity | **Take back** / **Vzít zpět** (same element, same relabel rule) |
+| 6a | `ctx-achieved` | open activity with a horizon (own or inherited) | **Achieved** / **Dosaženo**; hidden on every week menu |
+| 7 | `ctx-undone` | let-go or achieved activity | **Take back** / **Vzít zpět** (same element, same relabel rule); on an achieved node it clears the achievement only (`unachieved`), never the sub-steps |
 | 8 | `ctx-collapse` / `ctx-expand` | activity or branch with children | Collapse / Sbalit · Expand / Rozbalit |
 | 9 | `ctx-focus` | branch | Focus branch / Zaměřit větev |
 | 10 | `ctx-change-color`, colour swatch | branch | as today |
@@ -224,13 +227,15 @@ Gating runs on `mapRecord.kind`, before the node-type rules, the way `agendaEntr
 
 Hidden on the Vision: `ctx-done`, `ctx-unplanned`, `ctx-reusable`, `ctx-reschedule`, `ctx-reset`, `ctx-transfer-unfinished`, `ctx-transfer-reusable`, `ctx-clear-week`, `ctx-set-baseline`, `ctx-clear-day-filter`, and their separators.
 
-Keyboard on the Vision: `X` lets go (it is `setStatus('dropped')`), `U` takes back a let-go node (`ctx-undone`'s path), `D` and the day digits are inert (section 3.2), `C` comments, `R` renames, `Tab` adds, `Delete` deletes, `P` cycles priority, `F` fits, `W` cycles view level - all as on the Mindmap, with no new letters.
+Keyboard on the Vision: `X` lets go (it is `setStatus('dropped')`), `D` marks a goal achieved and takes the achievement back (inert on an intention without a horizon), `U` takes back a let-go or achieved node (`ctx-undone`'s path), the day digits are inert (section 3.2), `C` comments, `R` renames, `Tab` adds, `Delete` deletes, `P` cycles priority, `F` fits, `W` cycles view level - all as on the Mindmap, with no new letters.
 
-Toasts: *Let go* / *Taken back* replace *Dropped* / *Undone* when the record is the Vision; one i18n lookup keyed on `mapRecord.kind`.
+Toasts: *Let go* / *Taken back* replace *Dropped* / *Undone* when the record is the Vision; one i18n lookup keyed on `mapRecord.kind`. Achieved shows *Achieved* / *Dosaženo*, one undo step like Let go.
+
+**Next step.** Right after Achieved from the UI (not from the agent), the banner slot shows one non-modal offer: *What is the next step on this path?* / *Co je další krok na této cestě?* with *Not now* / *Teď ne* and *Add next step* / *Přidat další krok* (`#next-step-nudge`, built like the playground nudge). Accepting adds a new intention as a sibling under the achieved one's parent, in edit mode (`startAddNode`, its own undo step). It leaves on its own after 12 s, on its X, on *Not now* and on a record swap, and stays quiet while the playground nudge holds the slot.
 
 ### i18n keys
 
-`view.vision`, `vision.center`, `menu.letGo`, `menu.takeBack`, `menu.horizon.year`, `menu.horizon.years`, `menu.horizon.someday`, `menu.horizon.none`, `menu.collapse`, `menu.expand`, `menu.focusBranch`, `horizon.year`, `horizon.years`, `horizon.someday`, `toast.letGo`, `toast.takenBack`, `help.visionView`, `help.vision.*` (section rows). Both languages, no key without both.
+`view.vision`, `vision.center`, `menu.letGo`, `menu.takeBack`, `menu.horizon.year`, `menu.horizon.years`, `menu.horizon.someday`, `menu.horizon.none`, `menu.collapse`, `menu.expand`, `menu.focusBranch`, `horizon.year`, `horizon.years`, `horizon.someday`, `toast.letGo`, `toast.takenBack`, `menu.achieved`, `toast.achieved`, `vision.achievedOn`, `vision.nextStep.*`, `help.visionView`, `help.vision.*` (section rows). Both languages, no key without both.
 
 ---
 
@@ -242,7 +247,7 @@ The bridge spec (`docs/specs/agent-bridge.md`, section 8) gains one resource and
 
 | # | URI | Content |
 |---|---|---|
-| 1 | `zenit://vision` | The vision record projected as section 8.4 of the bridge spec defines: `{ branches: [{ id, label, color, intentions: [{ id, label, priority, horizon, letGo, letGoAt, comments, children: [...] }] }] }`. From memory when the Vision is in view, else `loadVision()`. `collapsed`, positions and stamps omitted. Wire call `read_vision`, added to `READ_TOOLS`. |
+| 1 | `zenit://vision` | The vision record projected as section 8.4 of the bridge spec defines: `{ branches: [{ id, label, color, intentions: [{ id, label, priority, horizon, letGo, letGoAt, achieved, achievedAt, comments, children: [...] }] }] }`. Every tool result that returns an intention uses the same projection. From memory when the Vision is in view, else `loadVision()`. `collapsed`, positions and stamps omitted. Wire call `read_vision`, added to `READ_TOOLS`. |
 
 `urisForWeekSaved` gets a sibling `urisForVisionSaved()` returning `['zenit://vision']`, and `saveVision` calls `bridgeNotifyVisionSaved` with the record's content signature so a no-op save stays silent, as weeks do.
 
@@ -254,7 +259,7 @@ The bridge spec (`docs/specs/agent-bridge.md`, section 8) gains one resource and
 | 2 | `open_week` | Unchanged, and it also leaves the Vision: it ends on the Mindmap with the week in view. |
 | 3 | `add_task` | On a vision branch id (the page resolves which record the branch belongs to): creates an intention. `days` or an `Nx` label with a vision branch is refused with `bad_args`, message naming the Vision. Requires the Vision in view, else `not_in_view` with the hint to call `open_vision`. |
 | 4 | `rename_task`, `set_priority`, `set_comment`, `delete_task` | Work on a vision node id when the Vision is in view; `not_in_view` otherwise. Rename is literal (no label magic). |
-| 5 | `set_status` | On a vision node accepts `dropped` (let go) and `undone` (take back) only; `done`, `unplanned`, `planned` return `wrong_type` with the message that the Vision has no done. |
+| 5 | `set_status` | On a vision node accepts `dropped` (let go), `achieved` (a goal reached) and `undone` (take back either) only; `done`, `unplanned`, `planned` return `wrong_type` with the message that the Vision has no done. `achieved` on an intention without a horizon (own or inherited) returns `wrong_type` naming the horizon and `set_horizon`; on a week it returns `wrong_type`. Achieved on an achieved node is a no-op. |
 | 6 | `set_horizon` (new) | `id`, `horizon` in `year, years, someday, none`. Same no-op rule as `set_priority`. |
 | 7 | `set_days`, `tick_task`, `set_reusable`, `send_to_date`, `transfer_*` | `wrong_type` on a vision node or while the Vision is in view. |
 | 8 | `undo` / `redo` | Act on the stack pair of the record in view (section 3.3). The result names the record. |
@@ -315,6 +320,7 @@ Vitest, under `tests/`, following the schedule and dropped-status files:
 | 2 | `vision-seed.test.js` | Seed copies the week's branches (labels, sides, palettes, new UUIDs), copies no activity, and does not run when a local or remote record exists. |
 | 3 | `vision-view-swap.test.js` | R1: `weekData` is the vision iff the view is `vision`; leaving reloads the week from IDB; Drive week merge while the Vision is open writes IDB only and is visible after leaving. |
 | 4 | `vision-undo.test.js` | Two stack pairs; Ctrl+Z on the Vision never touches a week; the week's stack survives a round trip through the Vision. |
+| 5a | `vision-achieved.test.js` | Achieve a goal (one undo step, one toast, no cascade, inherited horizon); refused without a horizon and on a week; exclusive with Let go both ways and in the store; undo restores; the menu item and `D` / `U`; the next-step offer adds a sibling in edit mode and is skippable. |
 | 5 | `vision-writes.test.js` | Inert functions take no snapshot and show no toast on the Vision; label magic off (`"Run 3x"` stays literal, no ticks; `"(mo)"` stays text); Let go cascades and Take back reopens; horizon set / no-op. |
 | 6 | `vision-layout.test.js` | `collapsed` prunes the subtree and counts descendants; focus bbox covers exactly the branch. |
 | 7 | `vision-hotkeys.test.js` | `V` switches, `W` cycles the view level and the old `V` binding is gone; `[`, `]`, `T`, `0`-`8`, `D`, `U` on a non-let-go node are inert on the Vision; Esc order. |
@@ -350,7 +356,7 @@ Manual: drag, zoom, pan, collapse badge, focus and Esc, comment editor round tri
 | 1 | `V` (and the fourth toggle button) opens the Vision from any view; `M`, `A`, `S`, `L` leave it; reload restores it. |
 | 2 | First open on a fresh, signed-out device shows the week's branches, empty; first open on a second signed-in device shows the first device's vision, not a seed. |
 | 3 | Add, rename, comment, priority, drag, reorder, branch add / colour / side flip, delete all work on the Vision and survive reload, a second tab and a second device. |
-| 4 | `X` on an intention lets it go (Dropped drawing, *Let go* toast); `U` takes it back; `D` does nothing. |
+| 4 | `X` on an intention lets it go (Dropped drawing, *Let go* toast); `U` takes it back; `D` achieves a goal with a horizon (trophy, date, *Achieved* toast, next-step offer) and does nothing on an intention without one. |
 | 5 | A label `Pushups 10x` on the Vision is a literal label with no children. |
 | 6 | Horizon shows as a badge icon, is set from the menu and the bridge, merges across devices. |
 | 7 | Collapse hides the subtree with a correct count, takes no undo entry, syncs as layout; Focus fits the branch, folds and dims the rest, Esc clears it. |
@@ -370,4 +376,5 @@ Manual: drag, zoom, pan, collapse badge, focus and Esc, comment editor round tri
 | 1 | Let go: reuse the Dropped drawing and the ⊘ badge, or a glyph of its own? | Reuse. One visual language for "will not happen"; only the words differ. |
 | 2 | Reading pane on the week map too? | Superseded: the pane was removed from the Vision as well (non-goal 6). |
 | 3 | Deleting a Vision branch with intentions below | As a week: at once, undoable, minimum one branch remains. |
+| 4a | Finishing a goal (2026-11-15): Let go means "I gave up" and Done means "ticked off"; neither fits a reached goal. | A separate *Achieved* outcome, offered only where a horizon makes the intention a goal, drawn as a positive milestone (gold, trophy, date) rather than reusing either drawing. |
 | 4 | Own onboarding coachmark set for the Vision? | Reopened (2026-11-08): the empty-state hint was removed; a Vision playground (sample intentions, tips) is to be specified. |

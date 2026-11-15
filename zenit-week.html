@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-zl7PUVTUNZf+BMn+rrfPw/28b1lJHtxDY5Za2X3K+/Y=';
+               'sha256-rO9kdUZyGy2aAeKE8p27b2dR5rmmBwAGfworEwRkFtY=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -802,6 +802,7 @@ function isProductionHost(hostname) {
      tasks, and the update-ready hint. One component, so they cannot drift
      apart; only one is ever visible at a time. */
   #playground-nudge,
+  #next-step-nudge,
   #update-banner {
     position: fixed;
     bottom: 68px;
@@ -824,6 +825,7 @@ function isProductionHost(hostname) {
     transition: opacity 0.2s ease, transform 0.2s ease;
   }
   #playground-nudge.visible,
+  #next-step-nudge.visible,
   #update-banner.visible {
     opacity: 1;
     pointer-events: auto;
@@ -833,7 +835,8 @@ function isProductionHost(hostname) {
   /* The nudge asks a question in the banner slot, so it is built from the
      dialog parts like everything else that asks one - only its body is the
      banner's tighter 12/14 rather than a modal's 20. */
-  #playground-nudge .dialog-body {
+  #playground-nudge .dialog-body,
+  #next-step-nudge .dialog-body {
     gap: 10px;
     padding: 12px 14px;
   }
@@ -4722,6 +4725,7 @@ function isProductionHost(hostname) {
   <symbol id="icon-code" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 8l-4 4l4 4"/><path d="M17 8l4 4l-4 4"/><path d="M14 4l-4 16"/></symbol>
   <symbol id="icon-activity" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12h4l3 8l4 -16l3 8h4"/></symbol>
   <symbol id="icon-bolt" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11"/></symbol>
+  <symbol id="icon-trophy" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 21l8 0"/><path d="M12 17l0 4"/><path d="M7 4l10 0"/><path d="M17 4v8a5 5 0 0 1 -10 0v-8"/><path d="M3 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/></symbol>
   <symbol id="icon-ban" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M5.7 5.7l12.6 12.6"/></symbol>
   <symbol id="icon-bolt-off" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 3l18 18"/><path d="M15.212 15.21l-4.212 5.79v-7h-6l3.79 -5.21m1.685 -2.32l2.525 -3.47v6m1 1h5l-2.104 2.893"/></symbol>
   <symbol id="icon-circle" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/></symbol>
@@ -4980,6 +4984,26 @@ function isProductionHost(hostname) {
 
 <div id="view-level-toast"></div>
 
+<!-- After Achieved on the Vision: one light offer to name the next step on the
+     same path. Never modal; it goes by itself, and nothing is added unless the
+     user asks (showNextStepNudge). -->
+<div id="next-step-nudge" class="dialog-shell" role="status" aria-live="polite">
+  <div class="dialog-header">
+    <div class="dialog-title" data-i18n="vision.nextStep.title">Achieved</div>
+    <button type="button" class="icon-btn" id="next-step-nudge-close"
+      data-i18n-title="help.close" title="Close" data-i18n-aria="help.close" aria-label="Close">
+      <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
+    </button>
+  </div>
+  <div class="dialog-body">
+    <div data-i18n="vision.nextStep.prompt">What is the next step on this path?</div>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="next-step-nudge-skip" data-i18n="vision.nextStep.skip">Not now</button>
+      <button type="button" class="btn commit" id="next-step-nudge-add" data-i18n="vision.nextStep.add">Add next step</button>
+    </div>
+  </div>
+</div>
+
 <div id="playground-nudge" class="dialog-shell" role="status" aria-live="polite">
   <div class="dialog-header">
     <div class="dialog-title" data-i18n="onboarding.nudgeCaption">Done exploring?</div>
@@ -5039,6 +5063,7 @@ Or remove them later in Settings → Help.</div>
   <div class="ctx-item" id="ctx-done"><svg class="icon" aria-hidden="true"><use href="#icon-circle-check"/></svg> <span data-i18n="menu.done">Done</span></div>
   <div class="ctx-item" id="ctx-undone"><svg class="icon" aria-hidden="true"><use href="#icon-circle-dashed-check"/></svg> <span data-i18n="menu.undone">Undone</span></div>
   <div class="ctx-item" id="ctx-dropped"><svg class="icon" aria-hidden="true"><use href="#icon-ban"/></svg> <span data-i18n="menu.dropped">Dropped</span></div>
+  <div class="ctx-item" id="ctx-achieved"><svg class="icon" aria-hidden="true"><use href="#icon-trophy"/></svg> <span data-i18n="menu.achieved">Achieved</span></div>
   <div class="ctx-item" id="ctx-reset"><svg class="icon" aria-hidden="true"><use href="#icon-circle-number-0"/></svg> <span data-i18n="menu.reset">Reset</span></div>
   <div class="ctx-item" id="ctx-unplanned"><svg class="icon" aria-hidden="true"><use href="#icon-bolt"/></svg> Unplanned</div>
   <div class="ctx-item" id="ctx-reusable"><svg class="icon" aria-hidden="true"><use href="#icon-repeat"/></svg> Reusable</div>
@@ -5722,10 +5747,11 @@ Or remove them later in Settings → Help.</div>
         <div class="help-section-title" data-i18n="help.vision.title">Vision</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.what">The Vision (V) is one mind map of where you want your life to go and why. Branches are life areas, nodes are intentions, and the comment is the reason. It has no days, repetitions or done: the week is where things get done.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.letGo">Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.achieved">Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - this year, in a few years or someday - is set from the context menu and shown as a badge on the node. Filter by it with the Horizon button or 1-4.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.collapse">Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.focus">Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.</div>
-        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.weekKeys">Week keys do nothing here: Done (D), Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.weekKeys">Week keys do nothing here: Done, Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.</div>
       </div>
 
       <div class="help-section">
@@ -6463,7 +6489,8 @@ function _maybeShowUpdateBanner() {
   const show = shouldShowUpdateBanner({
     pending:      _pendingReload,
     dismissed:    _updateBannerDismissed,
-    nudgeVisible: !!(nudge && nudge.classList.contains('visible')),
+    nudgeVisible: !!(nudge && nudge.classList.contains('visible'))
+      || !!document.getElementById('next-step-nudge')?.classList.contains('visible'),
     owedForMs:    _pendingReloadSince ? Date.now() - _pendingReloadSince : 0,
   });
   if (!show) return;
@@ -7004,7 +7031,7 @@ const VISION_HORIZONS = new Set(['year', 'years', 'someday']);
 // never an example on the Vision); see stripVisionNode.
 const VISION_NODE_FIELDS = new Set([
   'id', 'type', 'branch', 'label', 'parent', 'children',
-  'priority', 'comments', 'dropped', 'droppedAt', 'horizon', 'collapsed',
+  'priority', 'comments', 'dropped', 'droppedAt', 'achieved', 'achievedAt', 'horizon', 'collapsed',
   'offX', 'offY', 'side', '_ts', '_posTs', '_editing',
 ]);
 
@@ -7024,6 +7051,10 @@ function stripVisionNode(n) {
   if (n.collapsed !== undefined && n.collapsed !== true) delete n.collapsed;
   if (n.dropped !== undefined && n.dropped !== true) { delete n.dropped; delete n.droppedAt; }
   if (!n.dropped) delete n.droppedAt;
+  // Achieved is an intention's flag only, and never beside Let go: a record
+  // carrying both (a hand edit, an old merge) keeps Let go, the later word.
+  if (n.achieved !== undefined && (n.achieved !== true || n.type === 'branch' || n.dropped)) delete n.achieved;
+  if (!n.achieved) delete n.achievedAt;
   return n;
 }
 
@@ -9198,6 +9229,9 @@ function getThemeColors() {
     DONE_BORDER:       dark ? '#444444' : '#cccccc',
     UNPLANNED_BG:      dark ? '#332600' : '#FFF9DB',
     UNPLANNED_BORDER:  dark ? '#CC8800' : '#FCC419',
+    // Achieved: a warm gold for the trophy, the date and the outline - the one
+    // positive mark on a muted node, so it never reads as Let go.
+    ACHIEVED_ACCENT:   dark ? '#F2C14E' : '#B7791F',
   };
 }
 
@@ -9771,6 +9805,8 @@ function _computeNodeSize(nodeId) {
   // Editing shows the raw stored text (the user edits the tokens they typed);
   // otherwise the display label, with day annotations in the active language.
   let label = (editState && editState.nodeId === nodeId) ? inlineInput.value : nodeDisplayLabel(node);
+  // An achieved goal carries the day it was reached as a last line of its own.
+  if (visionAchieved(node) && !(editState && editState.nodeId === nodeId)) label = `${label}\n${achievedDateText(node)}`;
   if (type === 'counter') {
     label = `${node.val || 0}`;
   } else if (node.tickChild && node.dayIndex != null && !(editState && editState.nodeId === nodeId)) {
@@ -9797,7 +9833,7 @@ function _computeNodeSize(nodeId) {
     textW = lines.reduce((max, line) => Math.max(max, measureText(line, style.fontSize, fontWeight)), 0);
     if ((type === 'activity' || type === 'branch') && !isThisNodeEditing) {
       if (node.priority === 'high' || node.priority === 'critical') textW += nodeBadgeSize + style.padX;
-      const right = [node.unplanned, node.reusable, node.dropped, visionHorizonIcon(node)].filter(Boolean).length;
+      const right = [node.unplanned, node.reusable, node.dropped, visionAchieved(node), visionHorizonIcon(node)].filter(Boolean).length;
       if (right) textW += right * nodeBadgeSize + (right - 1) * nodeBadgeGap + style.padX;
     }
   }
@@ -13196,6 +13232,13 @@ const TRANSLATIONS = {
     'toast.letGo':                'Let go',
     'toast.controlsHidden':       'Tap the map again to show the controls',
     'toast.takenBack':            'Taken back',
+    'menu.achieved':              'Achieved',
+    'toast.achieved':             'Achieved',
+    'vision.achievedOn':          'Achieved {date}',
+    'vision.nextStep.title':      'Achieved',
+    'vision.nextStep.prompt':     'What is the next step on this path?',
+    'vision.nextStep.add':        'Add next step',
+    'vision.nextStep.skip':       'Not now',
     'vision.center':              'My vision',
     'agenda.overdue':             'Overdue',
     'agenda.emptyDay':            'No tasks for this day.',
@@ -13441,10 +13484,11 @@ const TRANSLATIONS = {
     'help.vision.title':          'Vision',
     'help.vision.what': 'The Vision (V) is one mind map of where you want your life to go and why. Branches are life areas, nodes are intentions, and the comment is the reason. It has no days, repetitions or done: the week is where things get done.',
     'help.vision.letGo': 'Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.',
+    'help.vision.achieved': 'Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.',
     'help.vision.horizon': 'Horizon - this year, in a few years or someday - is set from the context menu and shown as a badge on the node. Filter by it with the Horizon button or 1-4.',
     'help.vision.collapse': 'Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.',
     'help.vision.focus': 'Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.',
-    'help.vision.weekKeys': 'Week keys do nothing here: Done (D), Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.',
+    'help.vision.weekKeys': 'Week keys do nothing here: Done, Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.',
     'help.escClose':              'Close panel / menu',
     'help.filterDay':             'Filter day',
     'help.filterHorizon':         'Filter horizon (Vision) - this year · few years · someday · none',
@@ -13765,6 +13809,13 @@ const TRANSLATIONS = {
     'toast.letGo':                'Necháno být',
     'toast.controlsHidden':       'Ovládání vrátíš dalším tapnutím na mapu',
     'toast.takenBack':            'Vzato zpět',
+    'menu.achieved':              'Dosaženo',
+    'toast.achieved':             'Dosaženo',
+    'vision.achievedOn':          'Dosaženo {date}',
+    'vision.nextStep.title':      'Dosaženo',
+    'vision.nextStep.prompt':     'Co je další krok na této cestě?',
+    'vision.nextStep.add':        'Přidat další krok',
+    'vision.nextStep.skip':       'Teď ne',
     'vision.center':              'Moje vize',
     'agenda.overdue':             'Zpožděné',
     'agenda.emptyDay':            'Pro tento den žádné úkoly.',
@@ -14010,10 +14061,11 @@ const TRANSLATIONS = {
     'help.vision.title':          'Vize',
     'help.vision.what': 'Vize (V) je jedna myšlenková mapa toho, kam chceš svůj život vést a proč. Větve jsou oblasti života, uzly záměry a komentář je důvod. Nemá dny, opakování ani hotovo: věci se dělají v týdnu.',
     'help.vision.letGo': 'Nechat být (X) ponechá záměr, který už nechceš naplnit, aniž by se smazal; Vzít zpět (U) ho znovu otevře.',
+    'help.vision.achieved': 'Dosaženo (D) označí cíl, kterého jsi dosáhl: na uzlu zůstane pohár a datum. Cílem je jen záměr s horizontem - návyky a vize nekončí. Vzít zpět (U) ho znovu otevře.',
     'help.vision.horizon': 'Horizont - letos, za pár let nebo jednou - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Filtruješ podle něj tlačítkem Horizont nebo klávesami 1-4.',
     'help.vision.collapse': 'Uzel s potomky můžeš sbalit a skrýt jeho podstrom; odznak ukazuje, kolik je skryto, a kliknutím se rozbalí.',
     'help.vision.focus': 'Zaměřit větev přiblíží jednu oblast a ostatní sbalí a ztlumí; zaměření ukončí Esc, F, logo, klik na střed nebo políčko Zaměření.',
-    'help.vision.weekKeys': 'Klávesy týdne tu nic nedělají: Hotovo (D), Neplánováno (U), dny (1-8), Opakované (R), přesun do jiného týdne (N, B), pohyb mezi týdny a Vymazat týden.',
+    'help.vision.weekKeys': 'Klávesy týdne tu nic nedělají: Hotovo, Neplánováno (U), dny (1-8), Opakované (R), přesun do jiného týdne (N, B), pohyb mezi týdny a Vymazat týden.',
     'help.escClose':              'Zavřít panel / menu',
     'help.filterDay':             'Filtr dne',
     'help.filterHorizon':         'Filtr horizontu (Vize) - letos · za pár let · jednou · bez',
@@ -16361,7 +16413,13 @@ function getNodeVisuals(nodeId) {
   if (type === 'center') {
     bgColor = CENTER_COLOR.main; borderColor = CENTER_COLOR.main; textColor = CENTER_COLOR.text;
   } else {
-    if (node.dropped) {
+    if (visionAchieved(node)) {
+      // Muted as Let go is - the goal is behind the user now - but outlined in
+      // gold and never slashed: a milestone, not a loss.
+      bgColor = bc.light;
+      borderColor = getThemeColors().ACHIEVED_ACCENT;
+      textColor = fadeBranchHex(bc.text, DROPPED_TEXT_ALPHA);
+    } else if (node.dropped) {
       // Deliberately not Done's grey: the branch that bled stays visible, and a
       // dropped node must never read as a done one. Ahead of the unplanned case
       // so a dropped+unplanned node reads as dropped.
@@ -16573,10 +16631,29 @@ function markDropped(n) {
   n.dropped   = true;
   n.droppedAt = new Date().toISOString();
   clearDone(n);
+  clearAchieved(n);
 }
 function clearDropped(n) {
   n.dropped = false;
   delete n.droppedAt;
+}
+// Achieved: a Vision goal reached. Mutually exclusive with Let go (the
+// opposite answer), never cascaded and never rolled up - a goal is reached by
+// the user saying so, not by its sub-steps closing. Week nodes never carry it.
+function markAchieved(n) {
+  n.achieved   = true;
+  n.achievedAt = new Date().toISOString();
+  clearDropped(n);
+}
+function clearAchieved(n) {
+  if (n.achieved === undefined && n.achievedAt === undefined) return;
+  delete n.achieved;
+  delete n.achievedAt;
+}
+// A goal, as opposed to a habit or a vision: an intention with a horizon of
+// its own or from an intention above it. Only a goal can be achieved.
+function canBeAchieved(node) {
+  return !!node && node.type === 'activity' && effectiveHorizon(node) !== null;
 }
 
 // The one priority write: absolute, cascading to the subtree, pinning a raised
@@ -16622,9 +16699,10 @@ function commitStatusWrite(id, fullRenderNeeded) {
 }
 
 // The statuses that mean something on the Vision: Let go and Take back (the
-// outcome axis's dropped / undropped) and priority. Done and the plan axis do
+// outcome axis's dropped / undropped), Achieved and its take back (achieved /
+// unachieved) and priority. Done and the plan axis do
 // not exist there.
-const VISION_STATUSES = new Set(['dropped', 'undropped', 'prio-normal', 'prio-high', 'prio-critical']);
+const VISION_STATUSES = new Set(['dropped', 'undropped', 'achieved', 'unachieved', 'prio-normal', 'prio-high', 'prio-critical']);
 
 function setStatus(id, status) {
   const node = findNode(id);
@@ -16632,6 +16710,9 @@ function setStatus(id, status) {
   // Week-only statuses are refused at the function on the Vision: no snapshot,
   // no toast, whichever way the request came in.
   if (isVisionInView() && !VISION_STATUSES.has(status)) return;
+  // Achieved is the Vision's, and a goal's only: a habit or a vision has no end.
+  if (status === 'achieved' && (!isVisionInView() || !canBeAchieved(node) || node.achieved)) return;
+  if (status === 'unachieved' && (!isVisionInView() || !node.achieved)) return;
   takeSnapshot();
   let fullRenderNeeded;
   if (status === 'prio-high' || status === 'prio-critical') {
@@ -16648,7 +16729,11 @@ function setStatus(id, status) {
   commitStatusWrite(id, fullRenderNeeded);
   // On the Vision the outcome axis speaks its own words.
   if (isVisionInView() && status === 'dropped') showToast(t('toast.letGo'));
-  else if (isVisionInView() && status === 'undropped') showToast(t('toast.takenBack'));
+  else if (isVisionInView() && (status === 'undropped' || status === 'unachieved')) showToast(t('toast.takenBack'));
+  else if (status === 'achieved') {
+    showToast(t('toast.achieved'));
+    showNextStepNudge(id);
+  }
 }
 
 // Horizon: when an intention is meant to happen. A time tag, not a status -
@@ -16767,6 +16852,17 @@ function applyStatus(id, status) {
     touchNode(id);
     setDescendants(id, 'undropped');
     syncStatusUp(id, 'dropped');
+    fullRenderNeeded = true;
+  } else if (status === 'achieved') {
+    // The node alone: its sub-steps keep their own outcomes. Leaving Let go
+    // may reopen a parent that had rolled up to let go.
+    markAchieved(node);
+    touchNode(id);
+    syncStatusUp(id, 'dropped');
+    fullRenderNeeded = true; // trophy and date change the node's size
+  } else if (status === 'unachieved') {
+    clearAchieved(node);
+    touchNode(id);
     fullRenderNeeded = true;
   }
   return fullRenderNeeded;
@@ -17305,6 +17401,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
   const hasUnplannedIcon = !isCenter && node && (isActivity || isBranch) && node.unplanned;
   const hasReusableIcon  = !isCenter && node && isActivity && node.reusable;
   const hasDroppedIcon   = !isCenter && node && (isActivity || isBranch) && node.dropped;
+  const hasAchievedIcon  = !isCenter && visionAchieved(node);
   const horizonIcon      = !isCenter ? visionHorizonIcon(node) : null;
   // Right-hand badges in drawing order. The ban survives greyscale,
   // colour-blindness and the zoomed-out Rocks view, where the diagonal
@@ -17313,6 +17410,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     hasUnplannedIcon && '#icon-bolt',
     hasReusableIcon  && '#icon-repeat',
     hasDroppedIcon   && '#icon-ban',
+    hasAchievedIcon  && '#icon-trophy',
     horizonIcon,
   ].filter(Boolean);
   let textX = 0;
@@ -17329,13 +17427,13 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     textX = leftX + (hasPriorityIcon ? badgeSize + gap : 0) + blockW / 2;
     // The single-line offset from the line's centre, kept for any line count.
     const badgeY = lineH * 0.25 - badgeSize / 2 - fontSize * 0.35;
-    const badge = (href, x, cls) => g.appendChild(svgEl('use', {
+    const badge = (href, x, cls, color = textColor) => g.appendChild(svgEl('use', {
       href,
       ...(cls ? { class: cls } : {}),
       width: badgeSize, height: badgeSize,
       x,
       y: badgeY,
-      style: `color:${textColor};fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round`,
+      style: `color:${color};fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round`,
     }));
     if (hasPriorityIcon) {
       const priorityIcon = node.priority === 'high' ? 'alert-circle' : 'flame';
@@ -17344,7 +17442,8 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     let rightCursor = textX + blockW / 2 + gap;
     rightIcons.forEach(href => {
       // The horizon badge carries a class so its tip can find it (showBadgeHint).
-      badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : undefined);
+      if (href === '#icon-trophy') badge(href, rightCursor, 'achieved-badge', getThemeColors().ACHIEVED_ACCENT);
+      else badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : undefined);
       rightCursor += badgeSize + badgeGap;
     });
   }
@@ -17357,7 +17456,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
       'font-family': "inherit",
       'font-size': (isCenter && i === 0) ? (fontSize + 1) : fontSize,
       'font-weight': (isBranch || (isCenter && i === 0)) ? '700' : fontWeight,
-      fill: textColor,
+      fill: (hasAchievedIcon && i === lines.length - 1) ? getThemeColors().ACHIEVED_ACCENT : textColor,
       'pointer-events': 'none',
     });
     t.textContent = line;
@@ -19365,7 +19464,8 @@ if (window.visualViewport) {
 // Plain data, so it also serves another week's raw nodes. Returns whether the
 // parent changed; the caller stamps it.
 function rollUpOutcome(parent, children) {
-  const allDropped = children.every(s => s.dropped);
+  // An achieved goal stays achieved when its last open sub-step is let go.
+  const allDropped = !parent.achieved && children.every(s => s.dropped);
   const allClosed  = children.every(s => s.done || s.dropped);
   const nextDone   = allClosed && children.some(s => s.done);
   let changed = false;
@@ -19673,6 +19773,18 @@ const HORIZON_ICONS = {
   someday: '#icon-calendar-down',
   none: '#icon-calendar-question',
 };
+
+// Whether the map draws this node as an achieved goal (trophy, date, gold).
+function visionAchieved(node) {
+  return !!node && node.type === 'activity' && node.achieved === true && isVisionInView();
+}
+
+// "Achieved 15 Nov 2026" / "Dosaženo 15. 11. 2026": the node's date line.
+function achievedDateText(node) {
+  const when = node.achievedAt ? new Date(node.achievedAt) : null;
+  const date = when && !isNaN(when) ? when.toLocaleDateString(currentLang === 'cs' ? 'cs-CZ' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  return t('vision.achievedOn', { date }).trim();
+}
 
 function visionHorizonIcon(node) {
   if (!node || node.type !== 'activity' || !isVisionInView()) return null;
@@ -20947,7 +21059,8 @@ function neonHalo(defs, targetId, filterId, isDark) {
 // area with the most intentions, and the most pressing ones, glows the most.
 // Neighbouring colours melt into each other at the seams, and every arc turns
 // to face its own branch on the map. The ring also thickens as the whole Vision
-// grows. Let-go intentions give no light; a Vision with none gives no ring.
+// grows. Let-go and achieved intentions give no light - the ring is what is
+// still ahead; a Vision with none gives no ring.
 const AURORA_SLICE = Math.PI / 120;        // 1.5° per painted slice
 const AURORA_BLEND = 0.35;                 // share of each arc melted into its neighbours
 const AURORA_MIN_W = 10;                   // ring width over the plate, one leaf
@@ -20959,7 +21072,7 @@ function visionAuroraWeights() {
   return weekData.nodes.filter(n => n.type === 'branch' && !n.dropped).map(b => {
     let weight = 0;
     weekData.nodes.forEach(n => {
-      if (n.type === 'activity' && n.branch === b.id && !n.dropped && !(n.children || []).length) {
+      if (n.type === 'activity' && n.branch === b.id && !n.dropped && !n.achieved && !(n.children || []).length) {
         weight += getPriorityScale(n.id);
       }
     });
@@ -21862,13 +21975,20 @@ function _windowKeydownHandler(e) {
  else if (e.key.toLowerCase() === 'd') {
     if (id !== 'center' && node.type !== 'branch') {
       e.preventDefault();
-      setStatus(id, node.done ? 'undone' : 'done');
+      // On the Vision D is Achieved, offered on a goal only; again takes it back.
+      if (isVisionInView()) {
+        if (node.achieved) setStatus(id, 'unachieved');
+        else if (canBeAchieved(node)) setStatus(id, 'achieved');
+      } else setStatus(id, node.done ? 'undone' : 'done');
     }
   } else if (e.key.toLowerCase() === 'u') {
     if (id !== 'center' && node.type !== 'branch') {
       e.preventDefault();
-      // On the Vision U is ctx-undone's path: Take back, and only from Let go.
-      if (isVisionInView()) { if (node.dropped) setStatus(id, 'undropped'); }
+      // On the Vision U is ctx-undone's path: Take back, from Let go or Achieved.
+      if (isVisionInView()) {
+        if (node.achieved) setStatus(id, 'unachieved');
+        else if (node.dropped) setStatus(id, 'undropped');
+      }
       else setStatus(id, node.unplanned ? 'planned' : 'unplanned');
     }
   } else if (e.key.toLowerCase() === 'x') {
@@ -22589,7 +22709,10 @@ function showContextMenu(x, y, nodeId) {
       document.getElementById('ctx-color-swatch').style.background = BRANCH_COLORS[node.branch || nodeId]?.main || '#888';
       if (weekData.nodes.filter(n => n.type === 'branch').length > 1) show('ctx-sep-3', 'ctx-delete');
     } else if (isActivity) {
-      show(node.dropped ? 'ctx-undone' : 'ctx-dropped', 'ctx-sep-1', 'ctx-sep-horizon', 'ctx-sep-2', 'ctx-comment', 'ctx-sep-3', 'ctx-delete');
+      // Open: Let go, plus Achieved on a goal. Closed either way: Take back.
+      const closed = node.dropped || node.achieved;
+      show(closed ? 'ctx-undone' : 'ctx-dropped', 'ctx-sep-1', 'ctx-sep-horizon', 'ctx-sep-2', 'ctx-comment', 'ctx-sep-3', 'ctx-delete');
+      if (!closed && canBeAchieved(node)) show('ctx-achieved');
       const prio = node.priority || 'normal';
       ['normal', 'high', 'critical'].forEach(p => { if (p !== prio) show('ctx-prio-' + p); });
       const horizon = node.horizon || 'none';
@@ -22599,6 +22722,7 @@ function showContextMenu(x, y, nodeId) {
     return;
   }
   document.getElementById('ctx-sep-horizon').style.display = 'none';
+  document.getElementById('ctx-achieved').style.display = 'none';
   ['ctx-collapse', 'ctx-expand', 'ctx-focus'].forEach(id => { document.getElementById(id).style.display = 'none'; });
   ['year', 'years', 'someday', 'none'].forEach(h => { document.getElementById('ctx-horizon-' + h).style.display = 'none'; });
 
@@ -23645,7 +23769,8 @@ document.getElementById('ctx-undone').addEventListener('click', () => {
     // One item, two closed states to return from: a dropped node needs
     // 'undropped', or it would keep the flag and stay closed.
     const target = _agendaTickRedirect(contextTarget, false);
-    setStatus(target, findNode(target)?.dropped ? 'undropped' : 'undone');
+    const n = findNode(target);
+    setStatus(target, n?.achieved && isVisionInView() ? 'unachieved' : n?.dropped ? 'undropped' : 'undone');
   }
   if (currentView === 'agenda') renderAgenda();
   hideContextMenu();
@@ -23669,6 +23794,11 @@ document.getElementById('ctx-focus').addEventListener('click', () => {
     if (contextTarget) setHorizon(contextTarget, h === 'none' ? null : h);
     hideContextMenu();
   });
+});
+
+document.getElementById('ctx-achieved').addEventListener('click', () => {
+  if (contextTarget) setStatus(contextTarget, 'achieved');
+  hideContextMenu();
 });
 
 document.getElementById('ctx-dropped').addEventListener('click', () => {
@@ -31230,6 +31360,8 @@ function projectIntention(n, byId = nodeMap) {
     horizon: VISION_HORIZONS.has(n.horizon) ? n.horizon : null,
     letGo: !!n.dropped,
     letGoAt: n.droppedAt || null,
+    achieved: !!n.achieved,
+    achievedAt: n.achievedAt || null,
     comments: n.comments || '',
     children: kids.map(c => projectIntention(c, byId)),
   };
@@ -31462,16 +31594,30 @@ const BRIDGE_TOOLS = {
     args: ['id', 'status'],
     check(a) {
       const node = _bridgeTask(a.id);
-      const allowed = ['done', 'undone', 'dropped', 'unplanned', 'planned'];
+      const allowed = ['done', 'undone', 'dropped', 'achieved', 'unplanned', 'planned'];
       if (!allowed.includes(a.status)) throw _bridgeBad(`status must be one of ${allowed.join(', ')}`);
       if (isVisionInView()) {
-        // Let go and Take back are the Vision's only outcome; it has no done.
-        if (a.status !== 'dropped' && a.status !== 'undone') {
-          throw new BridgeError('wrong_type', 'the Vision has no done and no plan: use dropped (let go) or undone (take back)');
+        // Let go, Achieved and Take back are the Vision's outcomes; it has no done.
+        if (a.status !== 'dropped' && a.status !== 'undone' && a.status !== 'achieved') {
+          throw new BridgeError('wrong_type', 'the Vision has no done and no plan: use achieved (a goal reached), dropped (let go) or undone (take back)');
         }
-        if ((a.status === 'dropped') === !!node.dropped) return { noop: true, result: _bridgeProjected(node.id) };
-        const status = a.status === 'dropped' ? 'dropped' : 'undropped';
-        return { id: node.id, status, toast: { label: node.label, status: t(status === 'dropped' ? 'toast.letGo' : 'toast.takenBack').toLowerCase() } };
+        if (a.status === 'achieved') {
+          if (node.achieved) return { noop: true, result: _bridgeProjected(node.id) };
+          if (!canBeAchieved(node)) {
+            throw new BridgeError('wrong_type', 'only a goal can be achieved: this intention has no horizon (its own or from an intention above it), so it is a habit or a vision, which never ends. Set a horizon with set_horizon first, or use dropped to let it go');
+          }
+          return { id: node.id, status: 'achieved', toast: { label: node.label, status: t('toast.achieved').toLowerCase() } };
+        }
+        if (a.status === 'undone') {
+          if (!node.dropped && !node.achieved) return { noop: true, result: _bridgeProjected(node.id) };
+          const status = node.achieved ? 'unachieved' : 'undropped';
+          return { id: node.id, status, toast: { label: node.label, status: t('toast.takenBack').toLowerCase() } };
+        }
+        if (node.dropped) return { noop: true, result: _bridgeProjected(node.id) };
+        return { id: node.id, status: 'dropped', toast: { label: node.label, status: t('toast.letGo').toLowerCase() } };
+      }
+      if (a.status === 'achieved') {
+        throw new BridgeError('wrong_type', 'achieved is for a goal on the Vision; a week task is done instead');
       }
       // Undone reopens from either closed state - the context menu's redirect.
       const status = a.status === 'undone' && node.dropped ? 'undropped' : a.status;
@@ -31758,6 +31904,7 @@ const BRIDGE_INSTRUCTIONS = [
   'All writes act on the week open in the app, exactly as if the user clicked; each call is one undo step and shows the user a toast.',
   'Read zenit://week/current (or call get_stats) first to learn branch and task ids. Use open_week to switch weeks before writing to another week.',
   'Before proposing what a week should carry, read zenit://vision: the user\'s long view, a mind map of intentions (branches are life areas, comments say why). The Vision has no days, ticks or done; an intention can be let go (set_status dropped) and taken back (undone), and has an optional horizon (set_horizon).',
+  'A goal, an intention with a horizon (its own or inherited), can be achieved (set_status achieved: reached, a milestone, the opposite of let go); habits and visions have no horizon and never end, so they cannot. undone takes an achievement back.',
   'The node tools act on the record in view: call open_vision before writing to an intention and open_week to come back. An id from the other record answers not_in_view.',
   'To restructure, move a task with move_task (under another task, or to a branch, at an index): it keeps the id, status, days, ticks, comments and sub-tasks. Never delete and re-add a task to move it.',
   'To recolor a branch, call set_branch_color: it keeps the id, and a week branch color is shared by every week holding that id. Never delete and re-add a branch to change its color.',
@@ -31812,8 +31959,8 @@ const BRIDGE_TOOL_DOCS = [
       branch: { ..._bs.branch, description: 'Branch id or its exact name, to move to its top level; give parent or branch, not both' },
       index: { type: 'integer', minimum: 0, description: 'Position among the new siblings, 0 = first; default last' },
     }, ['id']), _bWrite],
-  ['set_status', 'Mark a task done, undone (reopens done or dropped), dropped (will not happen), unplanned or planned. Cascades to sub-tasks. On the Vision only dropped (let go) and undone (take back).',
-    _bObj({ id: _bs.id, status: { type: 'string', enum: ['done', 'undone', 'dropped', 'unplanned', 'planned'] } }, ['id', 'status']), _bWrite],
+  ['set_status', 'Mark a task done, undone (reopens done or dropped), dropped (will not happen), unplanned or planned. Cascades to sub-tasks. On the Vision only dropped (let go, cascades), achieved (a goal reached: only an intention with a horizon, never cascades) and undone (take back either).',
+    _bObj({ id: _bs.id, status: { type: 'string', enum: ['done', 'undone', 'dropped', 'achieved', 'unplanned', 'planned'] } }, ['id', 'status']), _bWrite],
   ['set_priority', 'Set a task priority (cascades to sub-tasks). Same value is a no-op.',
     _bObj({ id: _bs.id, priority: _bs.priority }, ['id', 'priority']), { ..._bWrite, idempotentHint: true }],
   ['set_horizon', 'Set when an intention is meant to happen: this year, in a few years, someday, or none. Vision only. Same value is a no-op.',
@@ -32199,9 +32346,53 @@ function dismissPlaygroundNudge(persist) {
 // A swap of records takes the nudge away unanswered: its Clear button speaks
 // for the record it was raised on. It does not come back this session.
 function hidePlaygroundNudgeOnSwap() {
+  hideNextStepNudge();
   const banner = document.getElementById('playground-nudge');
   if (banner && banner.classList.contains('visible')) dismissPlaygroundNudge(false);
 }
+
+// ─── Next step after Achieved ─────────────────────────────────────────────────
+// Reaching a goal is a milestone on a path, so the Vision offers - once, in the
+// banner slot, never blocking - to name the next step. Accepting adds a sibling
+// intention under the same parent in edit mode (its own undo step); ignoring it
+// costs nothing: it leaves on its own, on a record swap, or on any other offer.
+const NEXT_STEP_NUDGE_MS = 12000;
+let _nextStepTarget = null;
+let _nextStepTimer = null;
+
+function showNextStepNudge(id) {
+  const banner = document.getElementById('next-step-nudge');
+  const node = findNode(id);
+  if (!banner || !node || !isVisionInView()) return;
+  // The slot is taken by a question already being answered: stay quiet.
+  if (document.getElementById('playground-nudge')?.classList.contains('visible')) return;
+  _nextStepTarget = id;
+  banner.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  banner.classList.add('visible');
+  clearTimeout(_nextStepTimer);
+  _nextStepTimer = setTimeout(hideNextStepNudge, NEXT_STEP_NUDGE_MS);
+}
+
+function hideNextStepNudge() {
+  clearTimeout(_nextStepTimer);
+  _nextStepTimer = null;
+  _nextStepTarget = null;
+  document.getElementById('next-step-nudge')?.classList.remove('visible');
+}
+
+// The accepted offer: a new intention beside the achieved one, being typed.
+function acceptNextStepNudge() {
+  const node = _nextStepTarget ? findNode(_nextStepTarget) : null;
+  hideNextStepNudge();
+  if (!node || !isVisionInView()) return;
+  const parent = findNode(node.parent);
+  if (!parent || !canAddChildAt(parent.id)) return;
+  startAddNode(parent.id);
+}
+
+document.getElementById('next-step-nudge-add').addEventListener('click', acceptNextStepNudge);
+document.getElementById('next-step-nudge-skip').addEventListener('click', hideNextStepNudge);
+document.getElementById('next-step-nudge-close').addEventListener('click', hideNextStepNudge);
 
 function maybePlaygroundNudge() {
   if (!shouldShowPlaygroundNudge()) return;

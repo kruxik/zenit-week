@@ -26,7 +26,7 @@ No account is required. No cookies, only anonymous visit counts. Your data never
 
 - **Mind-map view** with a center node and radial branches. Defaults are Work, Family, Me - but every branch is yours to rename, recolor, add, or remove.
 - **Four views:** *Vision* for the long view the weeks are planned against, *Mindmap* for the whole-week picture, *Agenda* for day-by-day execution with Mon–Sun tabs and an Overdue lane, *Stats* for balance, trend and completion.
-- **Vision** - one mind map of where you want your life to go and why: branches are life areas, nodes are intentions, the comment is the reason. No days, no repetitions, no done - the week is where things get done. Tag an intention with a horizon (this year, in a few years, someday) and filter by it, *Let go* of one without erasing it, collapse a subtree, or focus a single branch. Synced through Drive and readable by your AI agent.
+- **Vision** - one mind map of where you want your life to go and why: branches are life areas, nodes are intentions, the comment is the reason. No days, no repetitions, no done - the week is where things get done. Tag an intention with a horizon (this year, in a few years, someday) and filter by it, *Let go* of one without erasing it, mark a goal with a horizon *Achieved* (a trophy and the date stay on the node, and the app offers to add the next step on the path), collapse a subtree, or focus a single branch. Synced through Drive and readable by your AI agent.
 - **Week navigation** - a week bar with prev/next arrows, the week's date range, and a click on the label to jump back to the current week.
 - **View levels - Rocks, Pebbles, Sand:** zoom out to just the big rocks, fade out deep detail with pebbles, or reveal everything with sand.
 - **Priorities (Normal / High / Critical):** scale layout space and visual weight; cascade to children automatically.
@@ -91,11 +91,12 @@ Arrow keys move a focus ring from node to node, so every shortcut below works wi
 
 ### Vision - on the hovered or focused intention
 
-Rename, add child, delete, priority, comment and the focus ring work as on the mindmap. Day, done, reusable and week keys do nothing here.
+Rename, add child, delete, priority, comment and the focus ring work as on the mindmap. Day, done, reusable and week keys do nothing here; `D` marks a goal achieved instead.
 
 | Action | Shortcut |
 | :--- | :--- |
 | Let go / Take back | `X` / `U` |
+| Achieved (a goal with a horizon) / Take back | `D` / `U` |
 | Set horizon, collapse, focus branch | Right click |
 | End a branch focus | `Esc` or `F` |
 
