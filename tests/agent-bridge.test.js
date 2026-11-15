@@ -805,6 +805,118 @@ describe('tool rules', () => {
   });
 });
 
+describe('move_task', () => {
+  const branches = () => _state.get().nodes.filter(n => n.type === 'branch').map(n => n.id);
+  const taskIds = parentId => findNode(parentId).children.filter(id => !findNode(id).dayChild && !findNode(id).tickChild);
+
+  test('cross-branch with the subtree keeps ids, status, stamps, days, ticks and comments; one undo entry', async () => {
+    const [b1, b2] = branches();
+    const parent = addActivity('Project', { reusable: true, priority: 'high', comments: '# Why\nBecause.' }, b1);
+    const done = addActivity('Draft', { done: true, doneAt: '2026-11-03T08:00:00.000Z' }, parent);
+    const ticks = await call('add_task', { branch: b1, label: 'Pushups 3x', parent });
+    await call('tick_task', { id: ticks.id, n: 1 });
+    const ticksBefore = findNode(ticks.id).children.slice();
+    const daysTask = await call('add_task', { branch: b1, label: 'Run', parent, days: [1, 3] });
+    const depth = undoDepth();
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = msg => toasts.push(msg);
+    let r;
+    try { r = await call('move_task', { id: parent, branch: b2 }); } finally { sandbox.showToast = realToast; }
+    expect(undoDepth()).toBe(depth + 1);
+    expect(toasts).toHaveLength(1);
+    expect(r).toMatchObject({ id: parent, parent: b2, branch: b2, reusable: true, priority: 'high', comments: '# Why\nBecause.' });
+    expect(taskIds(b1)).not.toContain(parent);
+    expect(taskIds(b2).at(-1)).toBe(parent);
+    for (const id of [parent, done, ticks.id, daysTask.id, ...ticksBefore]) expect(findNode(id).branch).toBe(b2);
+    expect(findNode(done)).toMatchObject({ done: true, doneAt: '2026-11-03T08:00:00.000Z', parent });
+    expect(findNode(ticks.id).children).toEqual(ticksBefore);
+    expect(getTickInfo(findNode(ticks.id))).toMatchObject({ done: 1, total: 3 });
+    expect(r.children.find(c => c.id === daysTask.id).days).toEqual([1, 3]);
+  });
+
+  test('under another task, reorder via index, and the same place is a no-op', async () => {
+    const b = branchId();
+    const a = addActivity('A', {}, b);
+    const c = addActivity('C', {}, b);
+    const host = addActivity('Host', {}, b);
+    const x = addActivity('X', {}, host);
+    const r = await call('move_task', { id: a, parent: host, index: 0 });
+    expect(r).toMatchObject({ parent: host, index: 0 });
+    expect(taskIds(host)).toEqual([a, x]);
+    await call('move_task', { id: host, branch: b, index: 0 });
+    expect(taskIds(b)).toEqual([host, c]);
+    const depth = undoDepth();
+    expect((await call('move_task', { id: host, branch: b, index: 0 })).index).toBe(0);
+    expect((await call('move_task', { id: c, branch: b })).index).toBe(1);
+    expect(undoDepth()).toBe(depth);
+    // An index past the end lands last.
+    await call('move_task', { id: host, branch: b, index: 99 });
+    expect(taskIds(b)).toEqual([c, host]);
+  });
+
+  test('index counts tasks only: a day leaf under the new parent is no sibling', async () => {
+    const b = branchId();
+    const host = (await call('add_task', { branch: b, label: 'Host', days: [1, 2] })).id;
+    const kid = addActivity('Kid', {}, host);
+    const a = addActivity('A', {}, b);
+    expect((await call('move_task', { id: a, parent: host, index: 1 })).index).toBe(1);
+    expect(taskIds(host)).toEqual([kid, a]);
+  });
+
+  test('done roll-up recomputes on the old and the new parent', async () => {
+    const b = branchId();
+    const oldP = addActivity('Old', {}, b);
+    addActivity('Finished', { done: true, doneAt: '2026-11-03T08:00:00.000Z' }, oldP);
+    const open = addActivity('Open', {}, oldP);
+    const newP = addActivity('New', {}, b);
+    const closed = addActivity('Closed', { done: true, doneAt: '2026-11-03T08:00:00.000Z' }, newP);
+    expect(findNode(oldP).done).toBeFalsy();
+    await call('set_status', { id: newP, status: 'done' });
+    expect(findNode(newP).done).toBe(true);
+    await call('move_task', { id: open, parent: newP });
+    expect(findNode(oldP).done).toBe(true);
+    expect(findNode(newP).done).toBe(false);
+    expect(findNode(closed).done).toBe(true);
+  });
+
+  test('a cycle, both or neither target, a bad index and a leaf are refused with nothing left behind', async () => {
+    const b = branchId();
+    const top = addActivity('Top', {}, b);
+    const mid = addActivity('Mid', {}, top);
+    const ticks = await call('add_task', { branch: b, label: 'Sit-ups 2x' });
+    const tick = findNode(ticks.id).children[0];
+    const depth = undoDepth();
+    const before = weekJson();
+    expect(await codeOf(call('move_task', { id: top, parent: top }))).toBe('bad_args');
+    expect(await codeOf(call('move_task', { id: top, parent: mid }))).toBe('bad_args');
+    expect(await codeOf(call('move_task', { id: mid, parent: top, branch: b }))).toBe('bad_args');
+    expect(await codeOf(call('move_task', { id: mid }))).toBe('bad_args');
+    expect(await codeOf(call('move_task', { id: mid, branch: b, index: -1 }))).toBe('bad_args');
+    expect(await codeOf(call('move_task', { id: mid, parent: tick }))).toBe('wrong_type');
+    expect(await codeOf(call('move_task', { id: tick, branch: b }))).toBe('wrong_type');
+    expect(await codeOf(call('move_task', { id: mid, branch: 'nope' }))).toBe('not_found');
+    expect(undoDepth()).toBe(depth);
+    expect(weekJson()).toBe(before);
+  });
+
+  test('undo restores the old place; redo moves it again', async () => {
+    const [b1, b2] = branches();
+    const a = addActivity('A', {}, b1);
+    const kid = addActivity('Kid', {}, a);
+    // Undo re-stamps what it restores; the structure is what must come back.
+    const shape = () => JSON.stringify(_state.get().nodes.map(({ _ts, _posTs, ...n }) => n));
+    const before = shape();
+    await call('move_task', { id: a, branch: b2 });
+    expect((await call('undo', {})).undone).toMatch(/^Moved A to /);
+    expect(shape()).toBe(before);
+    expect(findNode(kid).branch).toBe(b1);
+    await call('redo', {});
+    expect(findNode(a).parent).toBe(b2);
+    expect(findNode(kid).branch).toBe(b2);
+  });
+});
+
 describe('get_stats', () => {
   test('counts only: no raw leaves, no internal stamps', async () => {
     addActivity('Gym', { done: true, doneAt: '2026-11-03T08:00:00.000Z' });
@@ -1028,6 +1140,23 @@ describe('vision', () => {
     await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'Pushups 10x' }))).resolves.toBe('bad_args');
     const t = await call('add_task', { branch: 'nvb1', label: 'Call home tomorrow' });
     expect(t.label).toBe('Call home tomorrow');
+  });
+
+  test('move_task works on the Vision and keeps horizon and let-go; a vision id from a week is not_in_view', async () => {
+    await expect(codeOf(call('move_task', { id: 'nv1', branch: 'nvb1' }))).resolves.toBe('not_in_view');
+    await call('open_vision', {});
+    const area = await call('add_branch', { label: 'Health' });
+    await call('set_horizon', { id: 'nv1', horizon: 'years' });
+    const kid = await call('add_task', { branch: 'nvb1', parent: 'nv1', label: 'Boat licence' });
+    await call('set_status', { id: 'nv1', status: 'dropped' });
+    const depth = visionUndo();
+    const r = await call('move_task', { id: 'nv1', branch: area.id });
+    expect(r).toMatchObject({ id: 'nv1', parent: area.id, branch: area.id, horizon: 'years', letGo: true });
+    expect(node(kid.id).branch).toBe(area.id);
+    expect(visionUndo()).toBe(depth + 1);
+    expect(_state.getUndoStack()).toHaveLength(0);
+    await call('undo', {});
+    expect(node('nv1').parent).toBe('nvb1');
   });
 
   test('rename is literal', async () => {

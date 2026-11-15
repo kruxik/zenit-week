@@ -120,6 +120,7 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `show_task` | "Show me": brings the browser to the front (macOS), opens the week or the Vision holding the task, zooms in on it and pulses it. |
 | `add_task` | Adds a task to a branch, optionally under a parent, with days, priority and a comment. A label like "Pushups 10x" makes 10 ticks. |
 | `rename_task` | Renames a task. |
+| `move_task` | Moves a task with its sub-tasks under another task or to a branch, at an index, as a drag does. Keeps ids, status, days, ticks and comments; use it instead of delete and re-add. Week or Vision. |
 | `set_status` | Marks a task done, undone, dropped, unplanned or planned. On the Vision only dropped (let go) and undone (take back). |
 | `set_horizon` | Vision only: when an intention is meant to happen (year, years, someday, none). |
 | `set_priority` | Sets normal, high or critical priority. |

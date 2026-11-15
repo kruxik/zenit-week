@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-Wa+DV5luKFnpA8btuVCvBCy5pl2pgacawh+xezH6mAI=';
+               'sha256-TOOUcFlp+/Fo0bvbDz9dzruR8wsBb3uB6VgoSQ59E+k=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -13233,6 +13233,7 @@ const TRANSLATIONS = {
     'toast.movedToNextWeek':      'Added to next week',
     'bridge.toast.add_task':      'Added {label}',
     'bridge.toast.rename_task':   'Renamed to {label}',
+    'bridge.toast.move_task':     'Moved {label} to {target}',
     'bridge.toast.set_status':    '{label} {status}',
     'bridge.toast.set_priority':  '{label} set to {priority} priority',
     'bridge.toast.set_days':      'Changed the days of {label}',
@@ -13800,6 +13801,7 @@ const TRANSLATIONS = {
     'toast.movedToNextWeek':      'Přidáno do příštího týdne',
     'bridge.toast.add_task':      'Přidán úkol {label}',
     'bridge.toast.rename_task':   'Přejmenováno na {label}',
+    'bridge.toast.move_task':     'Přesunuto: {label} → {target}',
     'bridge.toast.set_status':    '{label} {status}',
     'bridge.toast.set_priority':  '{label} má prioritu {priority}',
     'bridge.toast.set_days':      'Změněny dny u {label}',
@@ -27636,9 +27638,11 @@ window.addEventListener('pointercancel', (e) => {
 
 // Move a task (with its subtree) under a new parent - a task or a branch. The
 // one rebind path: the map's drop and the quick-add strip's branch change both
-// call it. The caller takes the snapshot and saves. `keepInbox` leaves an inbox
-// task unplaced: changing its branch is not filing it.
-function rebindNode(nodeId, targetParentId, { keepInbox = false } = {}) {
+// call it, and so does the agent's move_task. The caller takes the snapshot and
+// saves. `keepInbox` leaves an inbox task unplaced: changing its branch is not
+// filing it. `before` names the new sibling to land in front of; absent (or not
+// a child of the new parent), the node goes last, as a drop puts it.
+function rebindNode(nodeId, targetParentId, { keepInbox = false, before = null } = {}) {
   const node = findNode(nodeId);
   const newParent = findNode(targetParentId);
   if (!node || !newParent) return false;
@@ -27665,7 +27669,9 @@ function rebindNode(nodeId, targetParentId, { keepInbox = false } = {}) {
     if (c && c.branch !== newBranch) { c.branch = newBranch; touchNode(cid); }
   });
   if (!keepInbox) delete node.inbox; // promote from inbox to permanent map node
-  newParent.children.push(nodeId);
+  const at = before ? newParent.children.indexOf(before) : -1;
+  if (at >= 0) newParent.children.splice(at, 0, nodeId);
+  else newParent.children.push(nodeId);
   touchNode(targetParentId);
   // Re-sync new parent (node.parent now points to new parent)
   if (targetParentId !== 'center') {
@@ -31151,6 +31157,13 @@ function projectTask(n, byId = nodeMap) {
 
 // The node in the shape of the record in view.
 const _bridgeProjected = id => (isVisionInView() ? projectIntention(findNode(id)) : projectTask(findNode(id)));
+// A moved node says where it landed: its parent (a task or a branch), branch and position.
+function _bridgeMoved(id) {
+  const node = findNode(id);
+  const parent = findNode(node.parent);
+  const position = (parent?.children || []).filter(cid => isProjectedTask(findNode(cid))).indexOf(id);
+  return { ..._bridgeProjected(id), parent: node.parent, branch: node.branch, index: position };
+}
 
 // ── Vision projection (vision spec, section 6.1) ──
 // Pure over a vision record. Collapse, positions and stamps never leave the page.
@@ -31368,6 +31381,39 @@ const BRIDGE_TOOLS = {
       // applyLabelEdit is literal on the Vision; replaceDays is never read there.
       applyLabelEdit(id, label, { replaceDays: !isVisionInView() && parseTodoDays(label).size > 0 });
       return { result: _bridgeProjected(id), pulse: [id] };
+    },
+  },
+
+  // A drop on the map, by id: the task and its whole subtree move under another
+  // task or to the top of a branch through rebindNode, the drag's own path. Ids,
+  // status, stamps, days, ticks and comments travel unchanged.
+  move_task: {
+    args: ['id', 'parent', 'branch', 'index'],
+    check(a) {
+      const node = _bridgeTask(a.id);
+      if ((a.parent === undefined) === (a.branch === undefined)) throw _bridgeBad('pass exactly one of parent (a task id) or branch');
+      let target;
+      if (a.parent !== undefined) {
+        target = _bridgeTask(a.parent);
+        if (target.id === node.id || getDescendantIds(node.id).includes(target.id)) {
+          throw _bridgeBad('a task cannot move under itself or one of its own sub-tasks');
+        }
+      } else {
+        target = _bridgeBranch(a.branch);
+      }
+      if (a.index !== undefined && (!Number.isInteger(a.index) || a.index < 0)) throw _bridgeBad('index must be a non-negative integer');
+      // The index counts the tasks an agent sees; day and tick leaves are not siblings.
+      const siblings = target.children.filter(cid => cid !== node.id && isProjectedTask(findNode(cid)));
+      const index = a.index === undefined ? siblings.length : Math.min(a.index, siblings.length);
+      if (node.parent === target.id && target.children.filter(cid => isProjectedTask(findNode(cid))).indexOf(node.id) === index) {
+        return { noop: true, result: _bridgeMoved(node.id) };
+      }
+      return { id: node.id, parentId: target.id, before: siblings[index] || null, toast: { label: node.label, target: target.label } };
+    },
+    apply({ id, parentId, before }) {
+      rebindNode(id, parentId, { before });
+      applyAutoLayout(); // as after a drop
+      return { result: _bridgeMoved(id), pulse: [id] };
     },
   },
 
@@ -31652,6 +31698,7 @@ const BRIDGE_INSTRUCTIONS = [
   'Read zenit://week/current (or call get_stats) first to learn branch and task ids. Use open_week to switch weeks before writing to another week.',
   'Before proposing what a week should carry, read zenit://vision: the user\'s long view, a mind map of intentions (branches are life areas, comments say why). The Vision has no days, ticks or done; an intention can be let go (set_status dropped) and taken back (undone), and has an optional horizon (set_horizon).',
   'The node tools act on the record in view: call open_vision before writing to an intention and open_week to come back. An id from the other record answers not_in_view.',
+  'To restructure, move a task with move_task (under another task, or to a branch, at an index): it keeps the id, status, days, ticks, comments and sub-tasks. Never delete and re-add a task to move it.',
   'To learn what the user finished (the last task done, what got done today), read the done group of zenit://agenda/{day}: one row per task or tick the user closed, oldest first, each with its doneAt. Do not sort the week by doneAt: a parent closed by its children rolling up carries a doneAt of its own but was not closed by the user.',
   'When the user asks to see something ("show me"), call show_task with its id: it brings the browser forward, opens the right week or the Vision and pulses the item.',
   'Days are ISO weekdays: 1 = Monday ... 7 = Sunday. A label ending in "Nx" (e.g. "Pushups 10x") makes N ticks recorded with tick_task; days and Nx do not combine.',
@@ -31696,6 +31743,13 @@ const BRIDGE_TOOL_DOCS = [
     }, ['branch', 'label']), _bWrite],
   ['rename_task', 'Rename a task. Day tokens in the label, e.g. "Run (mo, we)", replace its days; "Nx" sets ticks.',
     _bObj({ id: _bs.id, label: { type: 'string' } }, ['id', 'label']), _bWrite],
+  ['move_task', 'Move a task with all its sub-tasks under another task (parent) or to the top level of a branch (branch), as a drag on the map does: on a week or on the Vision. Keeps the id, done/dropped and their times, reusable, days, ticks, priority, horizon and comments, so prefer it over delete_task + add_task. index is the position among the new siblings (0 = first), default last; the same parent with an index reorders. A task cannot move under itself or its own sub-task.',
+    _bObj({
+      id: _bs.id,
+      parent: { type: 'string', description: 'Task id to move under; give parent or branch, not both' },
+      branch: { ..._bs.branch, description: 'Branch id or its exact name, to move to its top level; give parent or branch, not both' },
+      index: { type: 'integer', minimum: 0, description: 'Position among the new siblings, 0 = first; default last' },
+    }, ['id']), _bWrite],
   ['set_status', 'Mark a task done, undone (reopens done or dropped), dropped (will not happen), unplanned or planned. Cascades to sub-tasks. On the Vision only dropped (let go) and undone (take back).',
     _bObj({ id: _bs.id, status: { type: 'string', enum: ['done', 'undone', 'dropped', 'unplanned', 'planned'] } }, ['id', 'status']), _bWrite],
   ['set_priority', 'Set a task priority (cascades to sub-tasks). Same value is a no-op.',
