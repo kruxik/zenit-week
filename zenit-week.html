@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-6AWCc6loXqcy2B+mZejFZg1uQGfvrTROi/CJG51pVRs=';
+               'sha256-KCkuNOkYcNzd5rxvbMBPgoqVEd6b6gF+8jLTexGqqKY=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -17645,17 +17645,48 @@ function radialEdgeCurve(x2, y2, r) {
   };
 }
 
+// The solid outline of a root edge. Two offset beziers cannot hold a width: a
+// control point pushed sideways by the end's half-width leaves the diagonal
+// middle of the curve narrower than either end, so the edge looked thinnest
+// mid-way rather than at the child. Instead the centreline is walked and every
+// sample is widened along its own normal, by a half-width that falls linearly
+// with the distance travelled - thickest at the ring, thinnest at the child,
+// and never thinner in between. The outline is straight segments, which also
+// keeps it out of the filled-curve rasterisation described at discPathD.
+function radialTaperPathD(c, x2, y2, swStart, swEnd) {
+  const N = 48;
+  const pts = [];
+  let total = 0;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, u = 1 - t;
+    const x = u * u * u * c.x1 + 3 * u * u * t * c.c1x + 3 * u * t * t * c.c2x + t * t * t * x2;
+    const y = u * u * u * c.y1 + 3 * u * u * t * c.c1y + 3 * u * t * t * c.c2y + t * t * t * y2;
+    let tx = 3 * u * u * (c.c1x - c.x1) + 6 * u * t * (c.c2x - c.c1x) + 3 * t * t * (x2 - c.c2x);
+    let ty = 3 * u * u * (c.c1y - c.y1) + 6 * u * t * (c.c2y - c.c1y) + 3 * t * t * (y2 - c.c2y);
+    let tl = Math.hypot(tx, ty);
+    // A collapsed end has no tangent of its own: the ring end leaves along the
+    // radius, the child end arrives horizontally.
+    if (tl < 1e-6) {
+      if (i < N) { tx = c.ux; ty = c.uy; } else { tx = c.sx; ty = 0; }
+      tl = 1;
+    }
+    if (i) total += Math.hypot(x - pts[i - 1].x, y - pts[i - 1].y);
+    pts.push({ x, y, nx: -ty / tl, ny: tx / tl, s: total });
+  }
+  const top = [], bottom = [];
+  pts.forEach(p => {
+    const hw = (swStart + (swEnd - swStart) * (total ? p.s / total : 0)) / 2;
+    top.push(`${(p.x + p.nx * hw).toFixed(2)} ${(p.y + p.ny * hw).toFixed(2)}`);
+    bottom.push(`${(p.x - p.nx * hw).toFixed(2)} ${(p.y - p.ny * hw).toFixed(2)}`);
+  });
+  return `M ${top.join(' L ')} L ${bottom.reverse().join(' L ')} Z`;
+}
+
 function taperedPathD(x1, y1, x2, y2, swStart, swEnd, dashed, bend, radialR) {
   if (radialR > 0) {
     const c = radialEdgeCurve(x2, y2, radialR);
     if (dashed) return taperedDashPathD(c.x1, c.y1, x2, y2, swStart, swEnd, 0, c);
-    // Each end is widened along its own normal: the radius's at the ring, the
-    // vertical at the child, where the curve runs horizontally.
-    const hwA = swStart / 2, hwB = swEnd / 2;
-    const ax = -c.uy * hwA, ay = c.ux * hwA;
-    const by = c.sx * hwB;
-    return `M ${c.x1 + ax} ${c.y1 + ay} C ${c.c1x + ax} ${c.c1y + ay} ${c.c2x} ${c.c2y + by} ${x2} ${y2 + by} ` +
-           `L ${x2} ${y2 - by} C ${c.c2x} ${c.c2y - by} ${c.c1x - ax} ${c.c1y - ay} ${c.x1 - ax} ${c.y1 - ay} Z`;
+    return radialTaperPathD(c, x2, y2, swStart, swEnd);
   }
   if (dashed) return taperedDashPathD(x1, y1, x2, y2, swStart, swEnd, bend);
   if (bend > 0 && bend < 1) {
