@@ -319,6 +319,43 @@ describe('resource updates', () => {
     expect(READ_TOOLS.has('open_vision')).toBe(false);
     expect(READ_TOOLS.has('set_horizon')).toBe(false);
   });
+
+  // Vision link, agent surface (docs/specs/vision-link.md section 6).
+  test('vision_activity is a read, set_vision_link is a write', () => {
+    expect(READ_TOOLS.has('vision_activity')).toBe(true);
+    expect(READ_TOOLS.has('set_vision_link')).toBe(false);
+  });
+
+  test('vision_activity never spends the write budget; set_vision_link does', async () => {
+    connect();
+    for (let i = 0; i < WRITE_BUDGET_PER_MIN; i++) relay.call('set_vision_link', {}).catch(() => {});
+    await expect(relay.call('set_vision_link', {})).rejects.toMatchObject({ code: 'rate_limited' });
+    const read = relay.call('vision_activity', {});
+    // Pending (sent to the app), not rejected with rate_limited.
+    await expect(Promise.race([read.then(() => 'done', e => e.code), new Promise(r => setTimeout(() => r('pending'), 20))])).resolves.toBe('pending');
+    read.catch(() => {});
+    for (const p of relay.pending.values()) clearTimeout(p.timer);
+  });
+
+  test('the baseline lists the new tools and the new add_task argument, with no new hook or server version', () => {
+    const baseline = JSON.parse(fs.readFileSync(new URL('../mcp/baseline-manifest.json', import.meta.url), 'utf8'));
+    const byName = Object.fromEntries(baseline.tools.map(x => [x.name, x]));
+    expect(byName.vision_activity.annotations.readOnlyHint).toBe(true);
+    expect(byName.vision_activity.inputSchema.properties.weeks).toMatchObject({ type: 'integer', minimum: 1, maximum: 26 });
+    expect(byName.set_vision_link.inputSchema.required).toEqual(['id', 'vision']);
+    expect(byName.set_vision_link.hook).toBeUndefined();
+    expect(byName.add_task.inputSchema.properties.vision.type).toBe('string');
+    expect(baseline.minServer).toBe('1.2.0');
+    expect(validateManifest(baseline)).toBeTruthy();
+    expect(baseline.instructions).toContain('never invent a link the user would not recognise');
+  });
+
+  test('the README lists the new tools and the one sentence', () => {
+    const readme = fs.readFileSync(new URL('../mcp/README.md', import.meta.url), 'utf8');
+    expect(readme).toContain('`set_vision_link`');
+    expect(readme).toContain('`vision_activity`');
+    expect(readme).toContain('never invent a link the user would not recognise');
+  });
 });
 
 describe('port range (setup spec section 5)', () => {

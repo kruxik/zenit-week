@@ -194,19 +194,29 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L7 - Agent surface
 
-- [ ] T7.1 - Read `docs/specs/agent-bridge.md` and `docs/specs/mcp-updates.md` first.
-- [ ] T7.2 - `projectTask`: `vision` is `null`, `{ id, label, inherited }` for a resolving link, or `{ none: true, inherited }`; dangling projects as `null`; with the lookup not loaded, `null`.
-- [ ] T7.3 - `add_task`: optional `vision` (an intention id or `'none'`); an id that is not a vision intention answers `bad_args`; refused on the Vision. Without it sources 1 and 3 apply (already true after L3; an explicit value wins over name memory).
-- [ ] T7.4 - `set_vision_link` (new): `id`, `vision` (id, `'none'` or `null`); `check` / `apply` through `applyVisionLink`; no-op rule as `set_priority`; `wrong_type` on a branch, a managed leaf or a vision node; `not_in_view` as the other node tools; agent toast.
-- [ ] T7.5 - `projectIntention`: `served: { done4w, rollup4w, lastServedWeek, starving }` from the serving cache, `null` while not computed. `read_vision` triggers a computation when none is cached so the first read is not empty-handed.
-- [ ] T7.6 - `vision_activity` (new, read): `id` optional, `weeks` default 4, maximum 26; per intention the done leaves resolving to it or its descendants, `{ week, label, doneAt, taskId }`, newest first. Shares the per-week scan with `computeVisionServing` (one function walks a week's done leaves; do not write a second walk).
-- [ ] T7.7 - `mcp/core.js` (`READ_TOOLS`), `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_INSTRUCTIONS` and `mcp/README.md`: the one sentence of section 6 row 6; `docs/specs/agent-bridge.md` section 8 updated.
-- [ ] T7.8 - `npm run mcp:baseline`; the diff of `mcp/baseline-manifest.json` holds only the new tool, argument and fields. **Never `npm run mcp:publish`.**
-- [ ] T7.9 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6 (added, none loosened).
-- [ ] T7.10 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T7.1 - Read `docs/specs/agent-bridge.md` and `docs/specs/mcp-updates.md` first.
+- [x] T7.2 - `projectTask`: `vision` is `null`, `{ id, label, inherited }` for a resolving link, or `{ none: true, inherited }`; dangling projects as `null`; with the lookup not loaded, `null`.
+- [x] T7.3 - `add_task`: optional `vision` (an intention id or `'none'`); an id that is not a vision intention answers `bad_args`; refused on the Vision. Without it sources 1 and 3 apply (already true after L3; an explicit value wins over name memory).
+- [x] T7.4 - `set_vision_link` (new): `id`, `vision` (id, `'none'` or `null`); `check` / `apply` through `applyVisionLink`; no-op rule as `set_priority`; `wrong_type` on a branch, a managed leaf or a vision node; `not_in_view` as the other node tools; agent toast.
+- [x] T7.5 - `projectIntention`: `served: { done4w, rollup4w, lastServedWeek, starving }` from the serving cache, `null` while not computed. `read_vision` triggers a computation when none is cached so the first read is not empty-handed.
+- [x] T7.6 - `vision_activity` (new, read): `id` optional, `weeks` default 4, maximum 26; per intention the done leaves resolving to it or its descendants, `{ week, label, doneAt, taskId }`, newest first. Shares the per-week scan with `computeVisionServing` (one function walks a week's done leaves; do not write a second walk).
+- [x] T7.7 - `mcp/core.js` (`READ_TOOLS`), `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_INSTRUCTIONS` and `mcp/README.md`: the one sentence of section 6 row 6; `docs/specs/agent-bridge.md` section 8 updated.
+- [x] T7.8 - `npm run mcp:baseline`; the diff of `mcp/baseline-manifest.json` holds only the new tool, argument and fields. **Never `npm run mcp:publish`.**
+- [x] T7.9 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6 (added, none loosened).
+- [x] T7.10 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** the agent can read a task's link, set and clear it, add a linked task, and answer "what did I do for X this quarter" with one `vision_activity` read; nothing was published.
 **Verify:** `npm test`; baseline diff read line by line.
+
+### L7 deviations and decisions
+- `set_vision_link` clears with `vision: null` as the spec says, and also with the string `'clear'`: the tool schema the manifest allows is a plain string type (`cleanSchema` has no `anyOf` or type arrays, and widening it is a server release), so an agent whose client validates input could never send null. Alternative: a server change with `minServer` bumped; refused as out of scope.
+- No server version or `minServer` change: the new tools are served from the manifest and need no hook. The one server edit is `vision_activity` in `READ_TOOLS`; an older server just counts the call against the write budget. `mcp/manifest.json` (the extension's tool list) gained both tools, because its test pins it to the baseline order.
+- `projectTask.vision` for an explicit `'none'` is `{ none: true, inherited }` even when the lookup is not loaded (it needs no lookup); only a real target projects as null then.
+- `add_task` and `set_vision_link` load the vision lookup (`refreshVisionLookup`) in `bridgeRunTool` when the call names an intention and the lookup has not arrived, so validation never depends on the idle boot load.
+- `vision_activity`: the whole-vision form lists only intentions that received something; with `id` the intention is always listed (empty `done`). A tick or day leaf is reported as its task (`label`, `taskId`), one row per recorded leaf. A vision branch id answers `wrong_type`, an unknown id `not_found`. The `served` object is returned even when no link exists anywhere (zeros, `starving: false`): the agent is not the UI of boundary 5.
+- The baseline diff holds the two tools, `add_task.vision`, one instruction sentence and the `vision` resource description (it now mentions `served`).
+- Existing test touched: `agent-bridge.test.js` "read_vision projects the stored vision without opening it": the exact projection now has `served`. `tests/setup.js` gained accessors (`setWeekBehindVisionUnopened`, `setStatsPanelOpen`), the three projection exports, and `clearToast` also hides the toast (a visible agent toast delayed a later update-toast test).
+- L6 nits: rollover race closed in `addIntentionToWeek` (in flight or pending swap refuses); tests pin it, the view half of the guard, the Stats re-render in `_visionLookupChanged` and `_renderStatsEmpty` hiding the block; `docs/specs/stats-panel.md` F4 names the Vision block.
 
 ### CHECKPOINT 7 - reviewer passes; vision-review may start
 

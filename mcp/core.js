@@ -24,7 +24,7 @@ export const STARTUP_GRACE_MS = 35000;
 export const WRITE_BUDGET_PER_MIN = 200;
 
 // Tools that only read. They do not count against the write budget.
-export const READ_TOOLS = new Set(['read_weeks', 'read_week', 'read_schedule', 'read_agenda', 'read_vision', 'get_stats']);
+export const READ_TOOLS = new Set(['read_weeks', 'read_week', 'read_schedule', 'read_agenda', 'read_vision', 'vision_activity', 'get_stats']);
 
 // The page reports a vision save as a week-saved event under this key.
 export const VISION_KEY = 'vision';

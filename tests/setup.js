@@ -441,7 +441,8 @@ _state.getVisionUndoStack = function() { return visionUndoStack; };
 _state.getMapDirty = function() { return _mapDirty; };
 _state.setMapDirty = function(v) { _mapDirty = v; };
 _state.getToastText = function() { return _toast.textContent; };
-_state.clearToast = function() { _toast.textContent = ''; };
+_state.getToastIsAgent = function() { return _toast.classList.contains('agent'); };
+_state.clearToast = function() { _toast.textContent = ''; _toast.classList.remove('visible'); };
 _state.getVisionRedoStack = function() { return visionRedoStack; };
 _state.getUndoStack = function() { return undoStack; };
 _state.getRedoStack = function() { return redoStack; };
@@ -492,6 +493,8 @@ _state.setCurrentView = function(v) { currentView = v; };
 // tests that stage the Vision without a switch set both.
 _state.setMapKind = function(kind) { mapRecord = { kind }; currentView = kind === 'vision' ? 'vision' : (currentView === 'vision' ? 'mindmap' : currentView); };
 _state.getMapKind = function() { return mapRecord.kind; };
+_state.setWeekBehindVisionUnopened = function(v) { _weekBehindVisionUnopened = v; };
+_state.setStatsPanelOpen = function(v) { _statsPanelOpen = v; };
 _state.getRecordSwapSeq = function() { return _recordSwapSeq; };
 _state.isSwapPending = function() { return _recordSwapsInFlight > 0; };
 _state.setWindowInnerWidth = function(v) { window.innerWidth = v; };
@@ -904,6 +907,9 @@ export const {
   saveBridgeRecord,
   forgetBridge,
   projectWeek,
+  projectTask,
+  projectIntention,
+  projectVision,
   commentHasUnsafeLink,
   bridgeNotifyWeekSaved,
   // Shared action bodies (agent bridge phase a)

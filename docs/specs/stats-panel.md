@@ -46,7 +46,7 @@ Give the user a dedicated, professional **Stats panel** that answers "how did my
 ### F4 - Section ③: Effort & Balance
 - **Reuse** the existing ratio-bar + baseline logic from `updateSummary()` (priority-weighted load via `getPriorityWeight`; baseline/stretch/overload color thresholds `wBaseline` / `wOverload`).
 - Show branch share of weighted load + total load vs. baseline with the existing color + tooltip semantics.
-- **AC:** This is the **only** section using weighted load; numbers match what the top box would show for the same week.
+- **AC:** This section and the Vision and operations block (`docs/specs/vision-link.md` 5.4, shown only when a done task resolves to an intention) are the **only** ones using weighted load; the Effort numbers match what the top box would show for the same week.
 - **AC:** No duplication of the weighting math - factor a shared helper if reuse requires it (see §4).
 
 ### F5 - Section ④: The Week (timeline) - DESKTOP ONLY

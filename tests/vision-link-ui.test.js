@@ -463,6 +463,51 @@ describe('Add to week: the action', () => {
     expect(_state.getUndoStack()).toHaveLength(0);
   });
 
+  // The week rolled over behind the Vision: the swap to the Mindmap also awaits
+  // the week's opening, and that gap is where the user may press a key.
+  describe('the gap after a rollover swap', () => {
+    const duringOpen = press => {
+      const real = sb.openWeekIntoView;
+      let pressed = null;
+      sb.openWeekIntoView = async (wk) => { const r = await real(wk); pressed = press(); return r; };
+      return { restore: () => { sb.openWeekIntoView = real; }, pressed: () => pressed };
+    };
+
+    it('writes nothing when V is pressed in the gap, and ends on the Vision', async () => {
+      await seed([branch('work')]);
+      _state.setWeekBehindVisionUnopened(true);
+      const hook = duringOpen(() => switchView('vision'));
+      let id;
+      try { id = await addIntentionToWeek('g1'); } finally { hook.restore(); }
+      await hook.pressed();
+      expect(id).toBeNull();
+      expect(_state.getMapKind()).toBe('vision');
+      expect(_state.getCurrentView()).toBe('vision');
+      expect(await loadWeekIDB(WK)).toMatchObject({ nodes: [expect.objectContaining({ id: 'work' })] });
+      expect(_state.getUndoStack()).toHaveLength(0);
+    });
+
+    it('writes nothing when another view is chosen in the gap (the view half of the guard)', async () => {
+      await seed([branch('work')]);
+      _state.setWeekBehindVisionUnopened(true);
+      const hook = duringOpen(() => switchView('agenda'));
+      let id;
+      try { id = await addIntentionToWeek('g1'); } finally { hook.restore(); }
+      await hook.pressed();
+      expect(id).toBeNull();
+      expect(_state.getCurrentView()).toBe('agenda');
+      expect(_state.get().nodes.some(n => n.vision === 'g1')).toBe(false);
+      expect(_state.getUndoStack()).toHaveLength(0);
+    });
+
+    it('still writes when nothing intervenes in the gap', async () => {
+      await seed([branch('work')]);
+      _state.setWeekBehindVisionUnopened(true);
+      const id = await addIntentionToWeek('g1');
+      expect(node(id).vision).toBe('g1');
+    });
+  });
+
   it('refuses a let-go, an achieved intention, a vision branch and a week task, and stays on the Vision', async () => {
     await seed([branch('work')]);
     const v = _state.get().nodes;
@@ -591,6 +636,35 @@ describe('the Stats block', () => {
     _setVisionLookup(null);
     renderStatsPanel();
     expect(section().hidden).toBe(true);
+  });
+
+  it('is hidden by the empty state: a week with no task at all', () => {
+    seedWeek();
+    renderStatsPanel();
+    expect(section().hidden).toBe(false);
+    _state.set({ nodes: [branch('work')], tombstones: [] });
+    renderStatsPanel();
+    expect(section().hidden).toBe(true);
+    expect(section().textContent).toBe('');
+  });
+
+  it('refreshes an open panel when the vision lookup changes, and only then', () => {
+    seedWeek();
+    const real = sb.renderStatsPanel;
+    let calls = 0;
+    sb.renderStatsPanel = () => { calls++; return real(); };
+    try {
+      _state.setStatsPanelOpen(false);
+      _setVisionLookup({ nodes: [vnode('vb', 'branch', { children: ['g1'] }), vnode('g1', 'activity', { parent: 'vb' })] });
+      expect(calls).toBe(0);
+      _state.setStatsPanelOpen(true);
+      _setVisionLookup({ nodes: [vnode('vb', 'branch', { label: 'Renamed', children: ['g1'] }), vnode('g1', 'activity', { parent: 'vb' })] });
+      expect(calls).toBe(1);
+      expect(textOf(section())).toContain('Renamed');
+    } finally {
+      sb.renderStatsPanel = real;
+      _state.setStatsPanelOpen(false);
+    }
   });
 
   it('is hidden when links exist but nothing is done yet', () => {
