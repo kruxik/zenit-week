@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-MJB5FkpKItV1hxOGvUvDFDcdOxSLIQbr6CRzZM4Jf+o=';
+               'sha256-Ey7O+ReipN+KW9/CSxCOsWb8hB2dqpUzEaiSYqF4MGc=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -15272,7 +15272,18 @@ async function transferFromPrevWeek(pickIds, prepareCopy) {
     while (cur && !branchIds.has(cur.parent)) { d++; cur = prevById.get(cur.parent); }
     return d;
   };
-  const oldIds = pickIds(prevData, prevById, branchIds).sort((a, b) => depthOf(a) - depthOf(b));
+  // A series this week already holds has delivered its item here: last week's
+  // copy would be the same task twice. It stays behind, with everything under it.
+  const heldSeries = new Set(weekData.nodes.filter(n => n.schedId).map(n => n.schedId));
+  const underHeldSeries = id => {
+    for (let cur = prevById.get(id); cur; cur = prevById.get(cur.parent)) {
+      if (cur.schedId && heldSeries.has(cur.schedId)) return true;
+    }
+    return false;
+  };
+  const oldIds = pickIds(prevData, prevById, branchIds)
+    .filter(id => !underHeldSeries(id))
+    .sort((a, b) => depthOf(a) - depthOf(b));
 
   const oldToNew = new Map();
   const newNodes = [];
@@ -15367,11 +15378,10 @@ function transferUnfinished() {
     // precisely what dropping it meant.
     prevData => prevData.nodes.filter(n => !n.done && !n.dropped && n.type !== 'branch').map(n => n.id),
     copy => {
-      // A carried-forward copy is an ordinary task, not the occurrence it came
-      // from: keeping the pair would let a later materialisation mistake it for
-      // a delivery it had already made.
-      delete copy.schedId;
-      delete copy.schedDate;
+      // The copy keeps its series and date: it is the series' item in this week
+      // now, so a later materialisation lets it stand in for the week's own date
+      // and deleting the series takes it too. Its id is new, so it is a copy -
+      // deleting it never buries the original still standing in last week.
       // Transferring an unplanned task re-plans it: it was chosen for this week,
       // so the badge and its arrival stamp don't carry over.
       delete copy.unplannedAt;
@@ -22688,7 +22698,12 @@ function confirmDeleteOccurrence(entryId, date, nodeId = null) {
 // Shared by the dialog above and the agent bridge.
 async function deleteOccurrenceWithNode(entryId, date, nodeId = null) {
   if (nodeId && findNode(nodeId)) _performDelete(nodeId);
-  await deleteOccurrence(entryId, date);
+  // A transferred copy carries the series and date but a fresh id: the
+  // occurrence itself still stands in its own week, as that week's history,
+  // so only the copy goes.
+  const isCopy = nodeId && nodeId !== occurrenceNodeId(entryId, date)
+    && nodeId !== occurrenceDayNodeId(entryId, date);
+  if (!isCopy) await deleteOccurrence(entryId, date);
 }
 
 // Rewrites an entry's dates. Label, branch and priority each have their own

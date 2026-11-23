@@ -1857,6 +1857,31 @@ describe('Delete semantics', () => {
     expect(left.tombstones).toEqual(expect.arrayContaining([swept.id, own.id, 'leaf']));
   });
 
+  // A copy Transfer Unfinished carried in keeps the series and date under a new
+  // id. "This occurrence" on it removes the copy and leaves the original
+  // standing in its own week as that week's history.
+  it('this occurrence on a transferred copy never buries the original in its week', async () => {
+    _state.setSchedule({ entries: [entry()], tombstones: [], crdtVersion: 0 });
+    const own = week();
+    materialiseWeek(WK, own);
+    saveWeek(WK, own);
+    const original = own.nodes.find(n => n.schedId === 's1');
+
+    _state.setWeekKey('2026-21');
+    const next = week();
+    next.nodes.push({ id: 'copy', type: 'activity', branch: 'work', parent: 'work', label: original.label,
+      children: [], done: false, schedId: 's1', schedDate: DATE, _ts: 1 });
+    next.nodes.find(n => n.id === 'work').children.push('copy');
+    _state.set(next);
+
+    await answerDeleteDialog(() => deleteNode('copy'), 'onSecondary');
+
+    expect(findNode('copy')).toBeFalsy();
+    const back = JSON.parse(_state.getLocalStorage('zenit-week-2026-20'));
+    expect(back.nodes.some(n => n.id === original.id)).toBe(true);
+    expect(back.tombstones).not.toContain(original.id);
+  });
+
   it('knows a one-off from a series, however the repeat ends', () => {
     expect(isSeriesEntry(entry())).toBe(true);
     expect(isSeriesEntry(entry({ repeat: null }))).toBe(false);

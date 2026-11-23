@@ -120,9 +120,9 @@ describe('Transfers - Week to Week', () => {
   });
 
   describe('materialised occurrences', () => {
-    test('strips schedId and schedDate from the copy carried forward', async () => {
-      // A carried-forward copy is an ordinary task. Keeping the pair would let a
-      // later materialisation mistake it for a delivery it had already made.
+    test('keeps schedId and schedDate on the copy carried forward, under a new id', async () => {
+      // The copy is the series' item in this week now: a later materialisation
+      // lets it stand in for the week's own date, and deleting the series takes it.
       const b = mkBranch('work', ['o1']);
       const o1 = mkActivity('o1', 'work', 'work', { schedId: 's1', schedDate: '2026-05-06' });
 
@@ -134,8 +134,29 @@ describe('Transfers - Week to Week', () => {
 
       const carried = _state.get().nodes.find(n => n.label === 'o1');
       expect(carried).toBeDefined();
-      expect(carried.schedId).toBeUndefined();
-      expect(carried.schedDate).toBeUndefined();
+      expect(carried.id).not.toBe('o1');
+      expect(carried.schedId).toBe('s1');
+      expect(carried.schedDate).toBe('2026-05-06');
+    });
+
+    test('leaves last week\'s copy behind when this week already holds the series', async () => {
+      const b = mkBranch('work', ['o1', 'a1']);
+      const o1 = mkActivity('o1', 'work', 'work', { schedId: 's1', schedDate: '2026-05-06', children: ['d1'] });
+      const d1 = mkActivity('d1', 'o1', 'work', { label: 'Mo', dayChild: true, dayIndex: 1 });
+      const a1 = mkActivity('a1', 'work', 'work');
+
+      _state.setLocalStorage('zenit-week-2026-01', { nodes: [b, o1, d1, a1] });
+      _state.setWeekKey('2026-02');
+      const own = mkActivity('own', 'work', 'work', { label: 'o1 (We)', schedId: 's1', schedDate: '2026-05-13' });
+      _state.set({ nodes: [mkBranch('work', ['own']), own] });
+
+      await transferUnfinished();
+
+      const nodes = _state.get().nodes;
+      expect(nodes.filter(n => n.schedId === 's1').map(n => n.id)).toEqual(['own']);
+      expect(nodes.some(n => n.dayChild)).toBe(false);
+      // Everything else still travels.
+      expect(nodes.some(n => n.label === 'a1')).toBe(true);
     });
   });
 
