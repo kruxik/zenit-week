@@ -587,6 +587,36 @@ describe('Materialisation on week open', () => {
     expect(data.nodes.find(n => n.id === 'work').children).toContain(node.id);
   });
 
+  // A copy of the series moved forward from last week keeps its own id and
+  // date. It is already the series' item here, so the week's own date does not
+  // arrive beside it as a second copy of the same task.
+  const carriedCopy = (data, date) => {
+    const id = occurrenceNodeId('s1', date);
+    data.nodes.push({ id, type: 'activity', branch: 'work', parent: 'work', label: 'Tax return',
+      children: [], done: false, schedId: 's1', schedDate: date, _ts: 1 });
+    data.nodes.find(n => n.id === 'work').children.push(id);
+    return id;
+  };
+
+  it('a copy carried in from an earlier week stands in for the week\'s own date', () => {
+    seed(entry({ anchor: '2026-05-06', repeat: { every: 1, unit: 'week' } }));
+    const data = week();
+    const carried = carriedCopy(data, '2026-05-06');
+
+    expect(materialiseWeek(WK, data)).toBe(false);
+    expect(occurrences(data).map(n => n.id)).toEqual([carried]);
+  });
+
+  it('one carried copy covers one date, the earliest the week still owes', () => {
+    seed(entry({ anchor: '2026-05-04', repeat: { every: 1, unit: 'day' } }));
+    const data = week();
+    carriedCopy(data, '2026-05-08');
+    materialiseWeek(WK, data);
+
+    const own = occurrences(data).filter(n => n.schedDate >= '2026-05-11').map(n => n.schedDate);
+    expect(own).toEqual(['2026-05-12', '2026-05-13', '2026-05-14', '2026-05-15', '2026-05-16', '2026-05-17']);
+  });
+
   it('copies the comment and the reusable flag onto every occurrence', () => {
     seed(entry({ anchor: '2026-05-11', repeat: { every: 1, unit: 'day' }, comments: 'Bring receipts', reusable: true }));
     const data = week();
@@ -1254,6 +1284,21 @@ describe('Past-due sweep', () => {
     expect(node.label).toBe('Pay the bill (Mo)');
   });
 
+  it('delivers nothing more when a missed occurrence was already carried in', () => {
+    seed(entry({ anchor: '2026-04-29', repeat: { every: 1, unit: 'week' }, plantedThrough: '2026-05-03' }));
+    const data = week();
+    const id = occurrenceNodeId('s1', '2026-04-29');
+    data.nodes.push({ id, type: 'activity', branch: 'work', parent: 'work', label: 'Pay the bill',
+      children: [], done: false, schedId: 's1', schedDate: '2026-04-29', _ts: 1 });
+    data.nodes.find(n => n.id === 'work').children.push(id);
+
+    materialiseWeek(WK, data);
+
+    expect(occurrences(data).map(n => n.id)).toEqual([id]);
+    // The cursor still moves: everything up to this Sunday is accounted for.
+    expect(_state.getSchedule().entries[0].plantedThrough).toBe(SUNDAY);
+  });
+
   it('reads as overdue from Tuesday on, through the existing machinery', () => {
     seed(entry());
     const data = week();
@@ -1786,6 +1831,30 @@ describe('Delete semantics', () => {
     expect(_state.getSchedule().entries).toHaveLength(0);
     expect(_state.get().nodes.find(n => n.schedId === 's1')).toBeUndefined();
     expect(_state.get().tombstones).toContain(id);
+  });
+
+  // The series answer used to find occurrences by the dates of each week, so a
+  // copy dated last week but sitting in this one - swept, moved or pulled -
+  // survived the delete of the series it belongs to.
+  it('answering the series takes a copy dated in another week too, with its day leaf', async () => {
+    _state.setTodayWeekKey(WK);
+    _state.setSchedule({ entries: [entry({ anchor: '2026-05-06' })], tombstones: [], crdtVersion: 0 });
+    const data = week();
+    materialiseWeek(WK, data);
+    const swept = data.nodes.find(n => n.schedDate === '2026-05-06');
+    const own = data.nodes.find(n => n.schedDate === DATE);
+    expect(swept && own).toBeTruthy();
+    swept.children = ['leaf'];
+    data.nodes.push({ id: 'leaf', type: 'activity', branch: 'work', parent: swept.id, label: 'Mo',
+      dayChild: true, dayIndex: 1, children: [], done: false, _ts: 1 });
+    _state.set(data);
+
+    await answerDeleteDialog(() => deleteNode(own.id), 'onConfirm');
+
+    const left = _state.get();
+    expect(left.nodes.filter(n => n.schedId === 's1')).toEqual([]);
+    expect(left.nodes.find(n => n.id === 'leaf')).toBeUndefined();
+    expect(left.tombstones).toEqual(expect.arrayContaining([swept.id, own.id, 'leaf']));
   });
 
   it('knows a one-off from a series, however the repeat ends', () => {

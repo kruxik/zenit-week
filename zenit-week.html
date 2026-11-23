@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-KCkuNOkYcNzd5rxvbMBPgoqVEd6b6gF+8jLTexGqqKY=';
+               'sha256-MJB5FkpKItV1hxOGvUvDFDcdOxSLIQbr6CRzZM4Jf+o=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -8341,7 +8341,9 @@ async function _reverseOccurrences(entry, remove, { notBefore = null } = {}) {
     // statement about what will happen, not a licence to edit what did.
     if (notBefore && days[6] < notBefore) continue;
     const dates = occurrencesInRange(entry, days[0], days[6]);
-    if (!dates.length) continue;
+    // Removing also reaches a week none of the entry's dates fall in: a copy
+    // moved, swept or pulled there carries a date from another week.
+    if (!dates.length && !remove) continue;
     const ids = new Set(dates.flatMap(d =>
       [occurrenceNodeId(entry.id, d), occurrenceDayNodeId(entry.id, d)]));
 
@@ -8353,6 +8355,18 @@ async function _reverseOccurrences(entry, remove, { notBefore = null } = {}) {
       let touchedWeek = false;
 
       if (remove) {
+        // Every node of the series goes, found by its schedId as well as by the
+        // ids its week's dates derive - the date alone misses a displaced copy.
+        // Its descendants (a day leaf written since it arrived) go with it.
+        const doomed = new Set(data.nodes.filter(n => ids.has(n.id) || n.schedId === entry.id).map(n => n.id));
+        const byId = new Map(data.nodes.map(n => [n.id, n]));
+        const stack = [...doomed];
+        while (stack.length) {
+          (byId.get(stack.pop())?.children || []).forEach(c => {
+            if (!doomed.has(c)) { doomed.add(c); stack.push(c); }
+          });
+        }
+        doomed.forEach(id => ids.add(id));
         const before = data.nodes.length;
         data.nodes = data.nodes.filter(n => !ids.has(n.id));
         data.nodes.forEach(n => {
@@ -15529,7 +15543,14 @@ function materialiseWeek(wk, data) {
 
   let planted = false;
   scheduleData.entries.forEach(entry => {
+    // A copy of this series dated outside the week - last week's occurrence
+    // moved forward, a swept or a pulled one - is already the series' item
+    // here, so it stands in for the week's own date instead of sitting beside
+    // a second copy of the same task. One copy covers one date, the earliest
+    // the week still owes.
+    let standIns = displacedOccurrences(ctx, entry, week).length;
     occurrencesInRange(entry, week[0], week[6]).forEach(date => {
+      if (standIns > 0 && isOccurrenceOwed(ctx, entry, date)) { standIns--; return; }
       if (!plantOccurrence(ctx, entry, date, weekdayOfDayString(date))) return;
       planted = true;
       // `planted` records occurrences delivered ahead of the low-water mark, so
@@ -15552,6 +15573,20 @@ function materialiseWeek(wk, data) {
   return planted;
 }
 
+// The nodes of `entry` in this week whose own date lies outside it: an
+// occurrence moved forward from an earlier week (it keeps its id and date when
+// it travels whole), one the sweep delivered, or one pulled in from ahead.
+function displacedOccurrences(ctx, entry, week) {
+  return ctx.data.nodes.filter(n => n.schedId === entry.id && n.schedDate
+    && (n.schedDate < week[0] || n.schedDate > week[6]));
+}
+
+// Whether the week still lacks the occurrence of `date`: neither held nor buried.
+function isOccurrenceOwed(ctx, entry, date) {
+  const ids = [occurrenceNodeId(entry.id, date), occurrenceDayNodeId(entry.id, date)];
+  return !ids.some(id => ctx.byId.has(id) || ctx.tombstoned.has(id));
+}
+
 // Delivers what the schedule owed while nobody was looking. Anything due after
 // the entry's low-water mark and before this Monday is missed; it arrives on
 // this week's Monday leaf, so it reads as overdue from Tuesday on through the
@@ -15569,7 +15604,10 @@ function sweepPastDue(week, ctx) {
   scheduleData.entries.forEach(entry => {
     if (!Array.isArray(entry.planted)) entry.planted = [];
     const floor = entry.plantedThrough;
-    if (!floor || floor < lastPast) {
+    // A missed occurrence the user already carried into this week is the one
+    // item the sweep would deliver - a second would be the same task twice.
+    const carried = displacedOccurrences(ctx, entry, week).some(n => n.schedDate < monday);
+    if (!carried && (!floor || floor < lastPast)) {
       // Walk back only as far as the ahead-of-time deliveries could reach: an
       // occurrence already planted when the user browsed into its own week must
       // not arrive a second time here (the deterministic id covers the same
