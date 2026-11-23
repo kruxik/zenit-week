@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-n912AViV7H0Rh+21U2OXYxBjaL6M35yZv2cwaDTZv8c=';
+               'sha256-SUcCUaTA9Nm+B5wIMPuot8iPfpveu++md0+UDhCtsVE=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -852,6 +852,15 @@ function isProductionHost(hostname) {
     min-width: 0;
   }
   #vision-review-bar .dialog-actions { flex-wrap: wrap; }
+  /* The walk's bar stays up for the whole walk and a comment may be opened in
+     the middle of it, so it sits under the full-height comment panel (--z-panel)
+     rather than at the popover layer the short banners use, yet above the FAB. */
+  #vision-review-bar { z-index: var(--z-inline-editor); }
+  #vision-review-bar { transition: opacity 0.2s ease, transform 0.2s ease, bottom 0.15s ease; }
+  /* The walk's focus keeps the view-level row open (--z-chrome, above this bar),
+     so the bar climbs to the second rung, the update banner's rule, instead of
+     lying under the row's buttons. */
+  html.view-levels-open #vision-review-bar { bottom: var(--stack-l2); }
   .vision-review-label {
     min-width: 0;
     overflow: hidden;
@@ -1839,7 +1848,8 @@ function isProductionHost(hostname) {
     transition: background 0.15s;
   }
 
-  .ctx-item:hover { background: var(--ctx-hover-bg); color: var(--accent-primary); }
+  .ctx-item:hover,
+  .ctx-item.ctx-item-active { background: var(--ctx-hover-bg); color: var(--accent-primary); }
 
   .ctx-item.danger { color: var(--accent-danger); }
   .ctx-item.danger:hover { background: var(--accent-danger-bg); color: var(--accent-danger); }
@@ -8282,7 +8292,7 @@ function openVisionIntoView(record) {
 function reopenWeekIntoView(week) {
   hidePlaygroundNudgeOnSwap();
   // Leaving the Vision pauses a walk-through; its state stays, the bar goes.
-  pauseVisionReview();
+  pauseVisionReview({ leaving: true });
   _reviewFocusSet = false;
   focusedBranchId = null;
   weekData = week;
@@ -15053,11 +15063,11 @@ const TRANSLATIONS = {
     'review.extend':              'Prodloužit',
     'review.hint.due3m':          'Ty 3 měsíce uplynuly.',
     'review.hint.due12m':         'Ten rok uplynul.',
-    'review.hint.legacy':         'Označeno "Letos". Jaký horizont teď?',
+    'review.hint.legacy':         'Označeno „Letos“. Jaký horizont teď?',
     'review.hint.starving':       'Za poslední 4 týdny se pro to nic nedokončilo.',
     'vision.dot.due':             'Je čas projít vizi',
     'vision.dot.paused':          'Průchod vizí je pozastavený nebo probíhá',
-    'vision.dot.unopened':        'Vizi jsi už dlouho neotevřel',
+    'vision.dot.unopened':        'Vize už dlouho nebyla otevřená',
     'review.discard.title':       'Zahodit průchod?',
     'review.discard.body':        'Dosavadní rozhodnutí se zapomenou. Změny, které už ve vizi proběhly, zůstanou.',
     'review.discard.ok':          'Zahodit',
@@ -15122,7 +15132,7 @@ const TRANSLATIONS = {
     'bridge.toast.set_priority':  '{label} má prioritu {priority}',
     'bridge.toast.set_vision_link': '{label}: {what}',
     'bridge.visionLink.linked':   'propojeno s {target}',
-    'bridge.visionLink.none':     'provoz, bez vazby',
+    'bridge.visionLink.none':     'operativa, bez vazby',
     'bridge.visionLink.cleared':  'vazba zrušena',
     'bridge.toast.set_days':      'Změněny dny u {label}',
     'bridge.toast.tick_task':     '{label} {n}',
@@ -15186,12 +15196,12 @@ const TRANSLATIONS = {
     'menu.addToWeek':             'Přidat do týdne',
     'visionLink.title':           'Vazba na vizi',
     'visionLink.filter':          'Filtrovat',
-    'visionLink.operations':      'Provoz, bez vazby',
+    'visionLink.operations':      'Operativa, bez vazby',
     'visionLink.inherit':         'Převzít',
     'visionLink.clear':           'Zrušit vazbu',
     'toast.visionLinked':         'Propojeno s: {label}',
     'toast.visionLinkCleared':    'Vazba zrušena',
-    'toast.visionLinkNone':       'Provoz, bez vazby',
+    'toast.visionLinkNone':       'Operativa, bez vazby',
     'comment.toggleItem':         'Přepnout položku seznamu',
     'comment.openLink':           'Otevřít odkaz',
     'comment.openLinkTitle':      'Otevřít tento odkaz?',
@@ -15348,10 +15358,10 @@ const TRANSLATIONS = {
     'help.vision.letGo': 'Nechat být (X) ponechá záměr, který už nechceš naplnit, aniž by se smazal; Vzít zpět (U) ho znovu otevře.',
     'help.vision.achieved': 'Dosaženo (D) označí cíl, kterého jsi dosáhl: na uzlu zůstane pohár a datum. Cílem je jen záměr s horizontem - návyky a vize nekončí. Vzít zpět (U) ho znovu otevře.',
     'help.vision.horizon': 'Horizont - do 3 měsíců, do roka, za pár let nebo jednoho dne - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Horizont na 3 měsíce nebo rok je okno, které začíná ve chvíli, kdy ho nastavíš; po jeho uplynutí se vedle odznaku objeví malé hodiny. Starý horizont „Letos“ nosí otazník, dokud nevybereš nový. Filtruješ podle horizontu tlačítkem Horizont nebo klávesami 1-5.',
-    'help.vision.review': 'Průchod je čtvrtletní procházka vizí: klikni pravým tlačítkem na střed (nebo ho dlouze stiskni) a vyber Projít vizi, pak odpověz u každého záměru - nech ho být, uprav ho, ponech ho, nebo u cíle s uplynulým oknem (hodiny) ho prodluž či označ za dosažený. Zavírací tlačítko lišty (nebo Esc) průchod pozastaví, Pokračovat v průchodu ho později obnoví. Malá tečka na záložce Vize říká, že je průchod na řadě (3 měsíce od posledního), pozastavený, nebo že jsi Vizi 4 týdny neotevřel; střed ji nosí taky, dokud je průchod na řadě nebo pozastavený. Nic se samo neotevře.',
+    'help.vision.review': 'Průchod je čtvrtletní procházka vizí: klikni pravým tlačítkem na střed (nebo ho dlouze stiskni) a vyber Projít vizi, pak odpověz u každého záměru - nech ho být, uprav ho, ponech ho, nebo u cíle s uplynulým oknem (hodiny) ho prodluž či označ za dosažený. Zavírací tlačítko lišty (nebo Esc) průchod pozastaví, Pokračovat v průchodu ho později obnoví. Malá tečka na záložce Vize říká, že je průchod na řadě (3 měsíce od posledního), pozastavený, nebo že Vize 4 týdny nebyla otevřená; střed ji nosí taky, dokud je průchod na řadě nebo pozastavený. Nic se samo neotevře.',
     'help.vision.collapse': 'Uzel s potomky můžeš sbalit a skrýt jeho podstrom; odznak ukazuje, kolik je skryto, a kliknutím se rozbalí.',
     'help.vision.focus': 'Zaměřit větev přiblíží jednu oblast a ostatní sbalí a ztlumí; zaměření ukončí Esc, F, logo, klik na střed nebo políčko Zaměření.',
-    'help.vision.link': 'Úkol v týdnu může sloužit nějakému záměru: vyber v jeho kontextové nabídce Vazba na vizi. Úkol dostane dalekohled a jeho podúkoly slouží stejnému záměru. Provoz zvol u práce, která žádnému neslouží. Ve Vizi tichý řádek pod propojeným záměrem říká, kolik se pro něj za poslední 4 týdny udělalo a kdy, a přesýpací hodiny označují kritický záměr, který za tu dobu nedostal nic.',
+    'help.vision.link': 'Úkol v týdnu může sloužit nějakému záměru: vyber v jeho kontextové nabídce Vazba na vizi. Úkol dostane dalekohled a jeho podúkoly slouží stejnému záměru. Operativu zvol u práce, která žádnému neslouží. Ve Vizi tichý řádek pod propojeným záměrem říká, kolik se pro něj za poslední 4 týdny udělalo a kdy, a přesýpací hodiny označují kritický záměr, který za tu dobu nedostal nic.',
     'help.vision.weekKeys': 'Klávesy týdne tu nic nedělají: Hotovo, Neplánováno (U), dny (1-8), Opakované (R), přesun do jiného týdne (N, B), pohyb mezi týdny a Vymazat týden.',
     'help.escClose':              'Zavřít panel / menu',
     'help.filterDay':             'Filtr dne',
@@ -22021,11 +22031,16 @@ function _renderStatsVisionSection() {
 
   const visionPct = _pct(share.visionDone, share.total);
   const opsColor = 'var(--text-placeholder)';
+  // The bar sits in a branch row, like the rows below it, so the legend under it
+  // gets the same gap the other sections' legends get from the row above them.
+  const barRow = document.createElement('div');
+  barRow.className = 'stats-branch-row';
   const bar = document.createElement('div');
   bar.className = 'stats-bar';
   bar.appendChild(_statsBarSeg((share.visionDone / share.total) * 100, 'var(--accent-primary)', false));
   bar.appendChild(_statsBarSeg((share.otherDone / share.total) * 100, opsColor, false));
-  sec.appendChild(bar);
+  barRow.appendChild(bar);
+  sec.appendChild(barRow);
 
   const legend = document.createElement('div');
   legend.className = 'stats-bar-legend';
@@ -23446,8 +23461,8 @@ const ESC_DISMISSALS = [
   // map instead. The gate is also what makes the walk read as last-in-first-out
   // without a stack: a view switch always outranks the map state beneath it.
   // A focus is the more transient state, so it clears before the focus ring.
-  // The walk-through pauses before the focus it set clears: the first press
-  // takes the bar away, the second the focus.
+  // The walk-through pauses first: the press takes the bar away, and the branch
+  // focus the walk set goes with it.
   { isOpen: () => _reviewBarOn && isVisionInView(),
     dismiss: () => { pauseVisionReview(); } },
   { isOpen: () => isVisionInView() && focusedBranchId !== null,
@@ -23509,6 +23524,9 @@ function _windowKeydownHandler(e) {
     if (e.key === 'Escape') { e.preventDefault(); runEscDismiss(); }
     return;
   }
+  // The Vision link picker's filter takes the arrows and Enter itself (its own
+  // keydown); the map's arrows and hotkeys stay out while it is open.
+  if (isVisionLinkPickerOpen() && e.key !== 'Escape') return;
 
   // View toggle shortcuts - active unless typing in an input
   if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
@@ -24992,6 +25010,45 @@ function filterVisionPickerRows(rows, query) {
   return out;
 }
 
+// The rows a key can land on: the two fixed rows and the intentions; an area's
+// row is a heading. The highlight is the rows' own hover skin (ctx-item-active),
+// set on one row at a time; the filter keeps focus. The sibling lists (context
+// menu, filter menu) carry no ARIA roles, so none are added here.
+function vlRowHas(row, cls) {
+  return (' ' + row.className + ' ').includes(' ' + cls + ' ');
+}
+function vlSelectableRows() {
+  return Array.from(vlList.children).filter(r => vlRowHas(r, 'ctx-item') && !vlRowHas(r, 'vl-branch'));
+}
+
+function setVisionLinkActiveRow(row) {
+  for (const r of vlSelectableRows()) {
+    r.classList.remove('ctx-item-active');
+  }
+  if (!row) return;
+  row.classList.add('ctx-item-active');
+  if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+}
+
+function moveVisionLinkActiveRow(step) {
+  const rows = vlSelectableRows();
+  if (!rows.length) return;
+  const at = rows.findIndex(r => r.classList.contains('ctx-item-active'));
+  // From nothing, down lands on the first row and up on the last; the ends stop.
+  const next = at === -1 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step));
+  setVisionLinkActiveRow(rows[next]);
+}
+
+// Enter: the highlighted row; with none, the one intention a filter leaves.
+function chooseVisionLinkActiveRow() {
+  const active = vlSelectableRows().find(r => r.classList.contains('ctx-item-active'));
+  const only = vlSelectableRows().filter(r => !vlRowHas(r, 'vl-fixed'));
+  const row = active || (only.length === 1 ? only[0] : null);
+  if (!row) return false;
+  row.click();
+  return true;
+}
+
 function renderVisionLinkList() {
   vlList.replaceChildren();
   const node = findNode(_vlNodeId);
@@ -25046,6 +25103,15 @@ function openVisionLinkPicker(nodeId, x, y) {
   setTimeout(() => vlFilter.focus(), 30);
   return true;
 }
+
+vlFilter.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    moveVisionLinkActiveRow(e.key === 'ArrowDown' ? 1 : -1);
+  } else if (e.key === 'Enter' && !e.isComposing) {
+    if (chooseVisionLinkActiveRow()) e.preventDefault();
+  }
+});
 
 document.getElementById('vision-link-close').addEventListener('click', closeVisionLinkPicker);
 vlFilter.addEventListener('input', renderVisionLinkList);
@@ -34885,13 +34951,30 @@ function hideReviewBar() {
   _reviewStepId = null;
   _reviewCommitAnswer = null;
   document.getElementById('vision-review-bar')?.classList.remove('visible');
+  // The slot is free again: an update still owed is offered now (it asks the same
+  // questions as ever - pending, not dismissed, owed long enough).
+  _maybeShowUpdateBanner();
 }
 
-// X, Esc, leaving the Vision: the bar goes, `current` stays.
-function pauseVisionReview() {
+// X, Esc, leaving the Vision: the bar goes, `current` stays. The center node
+// holds the only way back (Continue), so the branch focus the walk drew goes
+// with the bar and the map is fitted, as the focus button does. A focus the user
+// had set before starting is cleared too (the finish does the same, spec 3.4).
+// `leaving`: the Vision is being swapped out, nothing to fit.
+function pauseVisionReview({ leaving = false } = {}) {
   _reviewEditId = null;
   if (!_reviewBarOn) return false;
   hideReviewBar();
+  if (leaving) return true;
+  // The walk set a focus, even if the user cleared it since: the view is still
+  // where the last step panned it, so it is fitted either way.
+  const hadFocus = _reviewFocusSet && isVisionInView();
+  clearReviewFocus();
+  if (hadFocus) {
+    // The row the walk's focus opened has nothing left in it to show.
+    closeViewLevels();
+    fitMindmapView();
+  }
   return true;
 }
 
@@ -34915,7 +34998,11 @@ function visionReviewReason(node) {
 function reviewStepHint(node, kind) {
   if (kind === 'legacy') return t('review.hint.legacy');
   if (kind === 'due') return t(node.horizon === '12m' ? 'review.hint.due12m' : 'review.hint.due3m');
-  return visionReviewReason(node) === 'starving' ? t('review.hint.starving') : '';
+  // The node's own serving line already says it ("nothing for 12+ weeks"); a
+  // second figure for the same fact on one screen reads as a contradiction. The
+  // hint stays when that line is not drawn (the node is being edited).
+  if (visionReviewReason(node) !== 'starving' || servingLineFor(node)) return '';
+  return t('review.hint.starving');
 }
 
 // The intention under review was deleted on the map while the bar was up: no
@@ -35010,7 +35097,11 @@ function showReviewStep() {
   if (!bar || !isVisionInView() || !visionReviewActive()) { hideReviewBar(); return; }
   // One banner slot: an offer already up (the next-step nudge, "Done exploring?")
   // would cover the bar, so it goes unanswered, as on a record swap.
-  if (!bar.classList.contains('visible')) hidePlaygroundNudgeOnSwap();
+  if (!bar.classList.contains('visible')) {
+    hidePlaygroundNudgeOnSwap();
+    // The update hint yields too, and comes back when the bar goes (hideReviewBar).
+    _hideUpdateBanner();
+  }
   const pending = visionReviewPending();
   const node = pending.length ? findNode(pending[0]) : null;
   if (!node) { hideReviewBar(); return; }

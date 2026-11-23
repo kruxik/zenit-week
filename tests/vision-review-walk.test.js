@@ -4,7 +4,7 @@ import {
   emptyVisionHistory, loadVisionHistory, forgetVisionHistory, mergeRemoteVisionHistory, saveVisionHistory,
   visionReviewOrder, visionReviewPending, takeVisionSnapshot, startVisionReview, recordReviewDecision,
   pauseVisionReview, discardVisionReview, visionReviewMenuState, showNextStepNudge, commitEdit, cancelEdit,
-  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory, mergeRemoteVision, finishVisionReview,
+  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory, mergeRemoteVision, finishVisionReview, focusBranch, clearBranchFocus,
 } from './setup.js';
 
 // The walk-through (spec docs/specs/vision-review.md, 3.2 to 3.4 and 4): the
@@ -254,7 +254,18 @@ describe('the buttons', () => {
     await openVision();
     _state.setVisionServing({ anyLink: true, anchorWeek: WK, byId: new Map([['a1', { starving: true, direct: false, done4w: 0, rollup4w: 0, lastServedWeek: null }]]) });
     startVisionReview();
+    // The node's own serving line says it; the bar's hint stays out of the way.
+    expect(el('vision-review-hint').hidden).toBe(true);
+    expect(el('vision-review-hint').textContent).toBe('');
+  });
+
+  it('keeps the starving hint where the node draws no serving line (while it is edited)', async () => {
+    await openVision();
+    _state.setVisionServing({ anyLink: true, anchorWeek: WK, byId: new Map([['a1', { starving: true, direct: false, done4w: 0, rollup4w: 0, lastServedWeek: null }]]) });
+    _state.setEditState({ nodeId: 'a1' }, 'L a1');
+    startVisionReview();
     expect(el('vision-review-hint').textContent).toBe('Nothing finished for it in 4 weeks.');
+    _state.setEditState(null);
   });
 });
 
@@ -474,16 +485,51 @@ describe('Enter', () => {
 });
 
 describe('pausing and resuming', () => {
-  it('Esc pauses: the bar goes, the walk-through stays, and the focus is left for the next press', async () => {
+  it('Esc pauses: the bar goes with the focus the walk set, the walk-through stays', async () => {
     await openVision();
     startVisionReview();
+    expect(_state.getFocusedBranchId()).toBe('nvb1');
     press('Escape');
     expect(_state.getReviewBarOn()).toBe(false);
     expect(el('vision-review-bar').classList.contains('visible')).toBe(false);
     expect(_state.getVisionHistory().current).not.toBeNull();
-    expect(_state.getFocusedBranchId()).toBe('nvb1');
-    press('Escape');
     expect(_state.getFocusedBranchId()).toBeNull();
+  });
+
+  it('pausing fits the map, and does so after the user cleared the focus mid-walk', async () => {
+    await openVision();
+    startVisionReview();
+    _state.setPan(-9999, 8888);
+    pauseVisionReview();
+    expect(_state.getPan()).not.toEqual({ x: -9999, y: 8888 });
+    startVisionReview();
+    clearBranchFocus();
+    _state.setPan(-9999, 8888);
+    pauseVisionReview();
+    expect(_state.getPan()).not.toEqual({ x: -9999, y: 8888 });
+  });
+
+  it('the bar yields the banner slot to an update hint and gives it back when it goes', async () => {
+    _state.owePendingReload();
+    _state.maybeShowUpdateBanner();
+    expect(el('update-banner').classList.contains('visible')).toBe(true);
+    await openVision();
+    startVisionReview();
+    expect(el('update-banner').classList.contains('visible')).toBe(false);
+    _state.maybeShowUpdateBanner();
+    expect(el('update-banner').classList.contains('visible')).toBe(false);
+    pauseVisionReview();
+    expect(el('update-banner').classList.contains('visible')).toBe(true);
+    _state.resetPendingReload();
+  });
+
+  it('the X clears the focus too, and a focus the user set first goes the same way', async () => {
+    await openVision();
+    focusBranch('nvb1');
+    startVisionReview();
+    click(el('vision-review-close'));
+    expect(_state.getFocusedBranchId()).toBeNull();
+    expect(_state.getVisionHistory().current).not.toBeNull();
   });
 
   it('the X pauses', async () => {

@@ -275,3 +275,29 @@ Part A (logic, sync, tests, docs). Findings F1 to F40 are from the independent r
 - Left as they are in part A: F14 (`mergeSchedule`, owner), F1 to F4, F8, F10, F11, F18 to F20, F23 to F25, F30, F32 to F40 (owner decisions or part B).
 - Existing tests touched: none changed in behaviour; only the `settle` helpers (waiting) and the F31 export list. New tests only.
 - Round 2: the dot's paused check now precedes the examples check (a paused walk is the user's own act; test added, spec section 5 reason 3 notes the examples rule). Test for the `saveVisionHistory` generation guard. The two positive sign-in tests and the flush test wait with `vi.waitFor` on the effect; the negative sign-in test keeps a timer plus `settleVisionHistory`. Dead `keepWhenAbsentOnImport` dropped from the history record. A malformed bundle value writes no record where none existed (`mergeOnImport` answers null, the import loop skips it; test added). `visionOldestOwnTs` is the one oldest-own-`_ts` loop for the due and unopened rules.
+
+### Whole-branch review fixes, part B
+
+- F32: `#vision-review-bar` moved from `--z-popover` to `--z-inline-editor` (above the FAB, below `--z-panel`), so the comment panel covers it. No new literal; test `tests/vision-review-layers.test.js` reads the stylesheet.
+- F20: `showReviewStep` hides the update banner when the bar first appears; `hideReviewBar` calls `_maybeShowUpdateBanner()`, which re-asks with the usual rules (still pending, not dismissed, owed long enough). Dismissal is not set by the yield. Test in the walk file.
+- F33: `pauseVisionReview` clears the branch focus and fits the map (`fitMindmapView`, as Reset view does). New option `{ leaving: true }` for `reopenWeekIntoView` (the Vision is being swapped out, nothing to fit). Esc stack comment updated.
+- F34: the picker's filter takes ArrowDown/ArrowUp (highlight among the two fixed rows and the intention rows, areas skipped, ends stop, scrolled into view) and Enter (highlighted row, else the one intention the filter leaves). The highlight is the context menu's hover skin on a second selector (`ctx-item-active`); no ARIA roles (see decisions). The global keydown handler returns early while the picker is open (Esc still runs). Tests in `vision-link-ui.test.js`.
+- F35 / F24 / F25: Czech picker row, toast, bridge toast and Help now say Operativa; `review.hint.legacy` uses Czech quotes; the dot title and the Help sentence are neutral ("Vize ... nebyla otevřená").
+- F37: the overall Vision/Operations bar sits in a `stats-branch-row` so the legend under it gets the 14 px the sibling legends get from the row above them (no new rule). Test touched: the Stats block test counts that row.
+- F36: `reviewStepHint` omits the starving hint when `servingLineFor(node)` is drawn.
+
+### Part B deviations and decisions
+
+- F33: the review does not remember whether the user had set the focus first (`_reviewFocusSet` is set either way, and the finish clears either way, spec 3.4). Pause clears in both cases. Alternative: remember the prior focus and restore or keep it; not taken, needs a new field and differs from the finish.
+- F34: the sibling lists carry no ARIA roles, so none were added. A listbox role on the list failed html-validate (prefer-native-element) and a native select does not fit the filtered tree. Alternative: listbox / option / aria-activedescendant with a validate exemption; not taken (no baseline edits). Owner may want it.
+- F36: decision, the node's line is the information and the bar's hint is omitted (alternative: keep both). The hint stays while the node is being edited (no line is drawn). The bar is not redrawn when an edit starts, so a hint omitted before the edit is not added during it.
+- F32: `--z-inline-editor` chosen over raising the panel: the bar keeps sitting over the FAB, and Help, Settings, menus and the confirm still cover it.
+- Existing tests changed: `vision-review-walk.test.js` (starving hint now hidden; Esc pause now clears the focus), `vision-link-ui.test.js` (Stats rows 1 to 2). `tests/setup.js`: stub `click`, `owePendingReload`, `maybeShowUpdateBanner`.
+
+### Whole-branch review fixes, part B, round 2
+
+- F32 follow-up (bar under the view-level row): the bar stays at `--z-inline-editor` (under the comment panel) and, like the update banner, climbs to `--stack-l2` while `html.view-levels-open`, clearing the row (`--z-chrome`) instead of lying under it. Test: stylesheet rule in `vision-review-layers.test.js`.
+- Pause fit untested: new walk test sets a far pan, pauses, expects the pan to change; mutation (line deleted) fails it.
+- Global keydown picker guard untested: new test sends `a` with a BODY target while the picker is open; mutation (guard deleted) fails it.
+- Nit 4: pause closes the view-level row the walk's focus opened (`closeViewLevels`, not forced, so another active filter keeps it). Nit 5: the fit runs whenever the walk had set a focus, even if the user cleared it since (covered by the same test).
+- Left: nit 6 (picker keys only on the filter), nit 7 (hover and highlight share a skin), nit 8 (row over the comment panel, pre-existing by design).

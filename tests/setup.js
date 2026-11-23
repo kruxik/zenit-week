@@ -26,6 +26,8 @@ function elementStub() {
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     _listeners: listeners,
     removeEventListener: () => {},
+    // A row's click as the page fires it (the rows' own handlers take an event).
+    click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {} })); },
     classList: {
       add: (c) => classes.add(c),
       remove: (c) => classes.delete(c),
@@ -427,6 +429,9 @@ _state.getNetTimeouts = function() {
 _state.getLastProbeAt = function() { return _lastProbeAt; };
 _state.setLastProbeAt = function(v) { _lastProbeAt = v; };
 _state.getPendingReload = function() { return _pendingReload; };
+// An update owed long enough that the banner may show (no quiet reload runs here).
+_state.owePendingReload = function() { _pendingReload = true; _pendingReloadSince = Date.now() - UPDATE_BANNER_DELAY_MS - 1000; _updateBannerDismissed = false; };
+_state.maybeShowUpdateBanner = function() { _maybeShowUpdateBanner(); };
 _state.resetPendingReload = function() { _pendingReload = false; _pendingReloadSince = 0; _disarmPendingReload(); };
 
 // Reveal-pan guard: the tween's target and in-flight flag are module-level.

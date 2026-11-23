@@ -263,6 +263,66 @@ describe('the picker', () => {
     expect(openVisionLinkPicker('task', 5, 5)).toBe(false);
   });
 
+  describe('from the keyboard', () => {
+    const filterEl = () => _state.getElement('vision-link-filter');
+    const key = (k, target = {}) => {
+      const e = { key: k, preventDefault: vi.fn(), stopPropagation: () => {}, target: { tagName: 'INPUT' }, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...target };
+      for (const fn of filterEl()._listeners.keydown || []) fn(e);
+      return e;
+    };
+    const active = () => rows().filter(r => r.classList.contains('ctx-item-active'));
+
+    it('arrows move a highlight among the selectable rows and skip the area rows', () => {
+      openVisionLinkPicker('task', 5, 5);
+      // Operations, then the intentions g1, g1a, g3a (vb is a heading).
+      const selectable = rows().filter(r => !classOf(r).includes('vl-branch') && classOf(r).includes('ctx-item'));
+      expect(active()).toHaveLength(0);
+      key('ArrowDown');
+      expect(active()).toEqual([selectable[0]]);
+      key('ArrowDown'); key('ArrowDown');
+      expect(labelOf(active()[0])).toBe('g1a');
+      key('ArrowUp');
+      expect(labelOf(active()[0])).toBe('g1');
+      for (let i = 0; i < 10; i++) key('ArrowDown');
+      expect(active()[0]).toBe(selectable[selectable.length - 1]);
+      expect(active()).toHaveLength(1);
+    });
+
+    it('Enter chooses the highlighted row', () => {
+      openVisionLinkPicker('task', 5, 5);
+      key('ArrowDown'); key('ArrowDown');
+      const e = key('Enter');
+      expect(e.preventDefault).toHaveBeenCalled();
+      expect(node('task').vision).toBe('g1');
+      expect(isVisionLinkPickerOpen()).toBe(false);
+    });
+
+    it('with nothing highlighted Enter chooses the one intention the filter leaves, and nothing otherwise', () => {
+      openVisionLinkPicker('task', 5, 5);
+      expect(key('Enter').preventDefault).not.toHaveBeenCalled();
+      expect(isVisionLinkPickerOpen()).toBe(true);
+      filterEl().value = 'g1a';
+      for (const fn of filterEl()._listeners.input || []) fn({});
+      key('Enter');
+      expect(node('task').vision).toBe('g1a');
+      expect(isVisionLinkPickerOpen()).toBe(false);
+    });
+
+    it('map hotkeys and arrows stay out while the picker is open', () => {
+      openVisionLinkPicker('task', 5, 5);
+      const e = { key: 'ArrowDown', preventDefault: vi.fn(), stopPropagation: () => {}, target: { tagName: 'INPUT' }, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+      _state.triggerKeydown(e);
+      expect(e.preventDefault).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a map hotkey with the focus on the body (not the filter) does not switch the view', () => {
+    openVisionLinkPicker('task', 5, 5);
+    const before = _state.getCurrentView();
+    _state.triggerKeydown({ key: 'a', preventDefault: vi.fn(), stopPropagation: () => {}, target: { tagName: 'BODY' }, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false });
+    expect(_state.getCurrentView()).toBe(before);
+  });
+
   it('Esc closes it', () => {
     openVisionLinkPicker('task', 5, 5);
     _state.triggerKeydown({
@@ -619,8 +679,10 @@ describe('the Stats block', () => {
     const rows = [];
     const walk = el => { if ((el.className || '') === 'stats-branch-row') rows.push(el); (el.children || []).forEach(walk); };
     walk(sec);
-    expect(rows).toHaveLength(1);
-    expect(textOf(rows[0])).toContain('80%');
+    // The first row holds the overall bar (it wears the row's spacing, so the
+    // legend under it has the gap its siblings have); then one per branch.
+    expect(rows).toHaveLength(2);
+    expect(textOf(rows[1])).toContain('80%');
   });
 
   it('is hidden without a resolving link, with a dangling link, and while the lookup is null', () => {
