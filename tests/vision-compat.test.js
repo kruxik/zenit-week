@@ -107,11 +107,12 @@ describe('C2: a vision node keeps what this build does not know', () => {
   it('still strips every field of the week-only list, whole list and one field at a time', () => {
     expect(VISION_WEEK_ONLY_FIELDS.has('vision')).toBe(true);
     for (const k of ['done', 'doneAt', 'donedOn', 'unplanned', 'unplannedAt', 'reusable', 'dayChild',
-      'dayIndex', 'tickChild', 'tickIndex', 'val', 'max', 'ticks', 'schedId', 'schedDate', 'inbox', 'vision']) {
+      'dayIndex', 'tickChild', 'tickIndex', 'val', 'max', 'ticks', 'schedId', 'schedDate', 'schedPath',
+      'inbox', 'vision', 'labelCs', 'commentsCs']) {
       expect(VISION_WEEK_ONLY_FIELDS.has(k)).toBe(true);
     }
     for (const k of VISION_WEEK_ONLY_FIELDS) {
-      const n = stripVisionNode(intention('i1', 'vb1', 'vb1', { [k]: true, horizonAt: 'keep' }));
+      const n = stripVisionNode(intention('i1', 'vb1', 'vb1', { [k]: true, horizon: '3m', horizonAt: 'keep' }));
       expect(n).not.toHaveProperty(k);
       expect(n.horizonAt).toBe('keep');
     }

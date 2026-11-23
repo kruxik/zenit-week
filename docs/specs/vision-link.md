@@ -57,7 +57,7 @@ Rules:
 |---|---|
 | L1 | `vision` is content. Every write calls `touchNode`. It merges on `_ts` with the rest of the node body, with no change to `mergeWeekData`. |
 | L2 | Never on a branch, the center, a day leaf, a tick leaf or a legacy counter. Those inherit through their parent. `validateAndRepair` deletes the field anywhere else and deletes any value that is neither a valid node id nor `'none'`. |
-| L3 | Never on a vision node. `VISION_NODE_FIELDS` already strips it; do not add it there. |
+| L3 | Never on a vision node. `VISION_WEEK_ONLY_FIELDS` strips it (the deny-list of `stripVisionNode`); never take it off that list. |
 | L4 | The target is a vision node of `type: 'activity'` at any depth. A vision branch is not a target. |
 | L5 | A link whose target no longer exists in the vision record (deleted, tombstoned) **resolves to unlinked**. It is not rewritten or stripped: other weeks hold the same id and are not in memory. A target that was let go or achieved still resolves. |
 | L6 | The vision record is never written by anything in this spec. All derived numbers are computed, never stored. |

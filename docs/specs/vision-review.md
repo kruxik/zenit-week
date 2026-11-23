@@ -56,7 +56,7 @@ Nothing brings the user back to the Vision today, and a vision nobody looks at f
 
 ### 2.2 The stamp
 
-One new optional vision-node field, `horizonAt`: the ISO timestamp of the moment the horizon was set. It is added to `VISION_NODE_FIELDS`.
+One new optional vision-node field, `horizonAt`: the ISO timestamp of the moment the horizon was set. It is documented beside `VISION_WEEK_ONLY_FIELDS` (the Vision keeps every field that is not on that deny-list, so nothing needs an allow-list entry).
 
 | # | Rule |
 |---|---|

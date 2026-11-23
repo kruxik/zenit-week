@@ -154,7 +154,7 @@ describe('horizon', () => {
     expect(setHorizon('k1', 'someday')).toBe(true);
     expect(node('k1').horizon).toBe('someday');
     expect(node('k1')._ts).toBeGreaterThan(ts);
-    expect(setHorizon('k1', 'year')).toBe(true);
+    expect(setHorizon('k1', '3m')).toBe(true);
     expect(setHorizon('k1', null)).toBe(true);
     expect(node('k1')).not.toHaveProperty('horizon');
     expect(_state.getVisionUndoStack()).toHaveLength(3);
@@ -184,7 +184,7 @@ describe('context menu on the Vision', () => {
     const ids = ['ctx-done', 'ctx-undone', 'ctx-dropped', 'ctx-unplanned', 'ctx-reusable', 'ctx-reschedule',
       'ctx-reset', 'ctx-transfer-unfinished', 'ctx-transfer-reusable', 'ctx-clear-week', 'ctx-set-baseline',
       'ctx-clear-day-filter', 'ctx-prio-normal', 'ctx-prio-high', 'ctx-prio-critical',
-      'ctx-horizon-year', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-horizon-none',
+      'ctx-horizon-3m', 'ctx-horizon-12m', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-horizon-none',
       'ctx-rename', 'ctx-comment', 'ctx-add-child', 'ctx-change-color', 'ctx-delete'];
     return ids.filter(id => _state.getElement(id).style.display !== 'none');
   };
@@ -193,7 +193,7 @@ describe('context menu on the Vision', () => {
     showContextMenu(10, 10, 'k1');
     const s = shown();
     expect(s).toEqual(expect.arrayContaining(['ctx-dropped', 'ctx-prio-high', 'ctx-prio-critical',
-      'ctx-horizon-year', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-rename', 'ctx-comment', 'ctx-delete']));
+      'ctx-horizon-3m', 'ctx-horizon-12m', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-rename', 'ctx-comment', 'ctx-delete']));
     for (const week of ['ctx-done', 'ctx-unplanned', 'ctx-reusable', 'ctx-reschedule', 'ctx-reset',
       'ctx-transfer-unfinished', 'ctx-clear-week', 'ctx-set-baseline', 'ctx-undone', 'ctx-prio-normal', 'ctx-horizon-none']) {
       expect(s).not.toContain(week);

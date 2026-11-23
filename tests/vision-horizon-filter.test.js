@@ -44,8 +44,8 @@ describe('horizon filter', () => {
     expect(effectiveHorizon(node('b1'))).toBeNull();
   });
 
-  it('This year keeps the matching intention, its steps and its branch', () => {
-    _state.setHorizonFilter('year');
+  it('Within a year keeps the legacy-year intention (G3), its steps and its branch', () => {
+    _state.setHorizonFilter('12m');
     const pos = computeLayout();
     for (const id of ['nva', 'a1', 'a11']) expect(pos[id]).toBeTruthy();
     for (const id of ['a2', 'nvb', 'b1']) expect(pos[id]).toBeUndefined();
@@ -65,21 +65,21 @@ describe('horizon filter', () => {
   });
 
   it('a step under a matching intention is not stamped, it inherits', () => {
-    _state.setHorizonFilter('year');
+    _state.setHorizonFilter('12m');
     const n = createTask('a1', 'Step', { stampFilterDay: true });
     expect(n.horizon).toBeUndefined();
     expect(horizonFilterMatchSet().has(n.id)).toBe(true);
   });
 
   it('an agent add (no stamp) rides along until the filter changes', () => {
-    _state.setHorizonFilter('year');
+    _state.setHorizonFilter('12m');
     const n = createTask('nvb', 'Agent idea', { stampFilterDay: false });
     expect(n.horizon).toBeUndefined();
     expect(horizonFilterMatchSet().has(n.id)).toBe(true);
   });
 
   it('a week ignores the horizon filter', () => {
-    _state.setHorizonFilter('year');
+    _state.setHorizonFilter('12m');
     _state.setMapKind('week');
     _state.set({ nodes: [{ id: 'center', type: 'center', children: ['w'] }, vb('w', [])] });
     expect(computeLayout().w).toBeTruthy();

@@ -29,6 +29,7 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 - `VISION_NODE_FIELDS` kept as documentation only (nothing reads it any more).
 - The context menu's "current value hidden" logic now reads the own horizon only when it is a known value, so a node with an unknown one offers every value. `setHorizon` with `none` on such a node clears it (it is not a no-op).
 - `tests/setup.js`: `_state.getVisionWeekOnlyFields` added (a top-level const is not reachable from the sandbox).
+- C3, for the owner: the owner must decide whether to ship rule C2 (a vision node keeps what the build does not know) in the first public Vision release. It cannot protect against a build that is already out; until then an old build can still wipe `3m`, `12m` and `horizonAt` on a merge tie.
 
 ### CHECKPOINT 1 - reviewer passes before R2
 
@@ -36,25 +37,60 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## R2 - Rolling horizons
 
-- [ ] T2.1 - Values: `VISION_HORIZONS = { '3m', '12m', 'years', 'someday' }`; `LEGACY_HORIZON = 'year'`; `HORIZON_WINDOW_DAYS = { '3m': 92, '12m': 365 }`; one helper (`isGoalHorizon(h)`) true for the four values and the legacy one, used by `effectiveHorizon` and through it `canBeAchieved` (G1).
-- [ ] T2.2 - `horizonAt` added to `VISION_NODE_FIELDS`; `stripVisionNode` deletes it when the node has no horizon (H5); never invented by a validator (H4).
-- [ ] T2.3 - `applyHorizon(id, horizon)`: a real change sets `horizonAt` to now in the same `touchNode`; clearing deletes it (H1). `setHorizon` keeps its no-op on the current value (no restamp) and accepts only the four values or none; `year` is never written.
-- [ ] T2.4 - The filter stamp on a new intention in `applyLabelEdit` goes through the same stamp (`horizonAt` set); a legacy node shown under *Within a year* does not hand `year` or anything else to a new child by mistake: a new intention under the `12m` filter takes `12m` unless it already inherits a goal horizon that the filter shows.
-- [ ] T2.5 - `isHorizonDue(node, now = Date.now())` (H3, H4): own `3m` / `12m`, valid `horizonAt`, now past stamp plus window; never for an inherited horizon, a let-go or an achieved node, or a missing stamp.
-- [ ] T2.6 - `applyExtendHorizon(id)` + `extendHorizon(id)` (H6): restamp `horizonAt`, keep the horizon; refused unless the node has `3m` or `12m` of its own; one vision undo step; toast.
-- [ ] T2.7 - Sprite: `icon-calendar-event` (for `12m`) and the clock used for the due badge if the sprite has none. `HORIZON_ICONS`: `3m` calendar-bolt, `12m` calendar-event, legacy `year` calendar-bolt.
-- [ ] T2.8 - Map badges in `makeNodeGroup` and the width measure: legacy node wears calendar-bolt plus the small question mark the no-horizon badge uses (G2); a due goal wears one more right-hand badge, a small clock in the muted colour, next to its horizon badge (2.4). Nothing else changes on the node.
-- [ ] T2.9 - Filter: `HORIZON_FILTER_ORDER = ['3m', '12m', 'years', 'someday', 'none']`; `horizonFilterMatchSet` shows a legacy node under `12m` (G3); the filter menu and button face; hotkeys `1` to `5` on the Vision with the existing rules.
-- [ ] T2.10 - Context menu: HTML items `ctx-horizon-3m`, `ctx-horizon-12m` (siblings of the existing ones), `ctx-horizon-year` removed with its listener; `showContextMenu` offers the four values and *No horizon*, hides the current one, and on a legacy node offers all four (G4).
-- [ ] T2.11 - i18n: `menu.horizon.3m`, `menu.horizon.12m`, `horizon.3m`, `horizon.12m`, legacy `horizon.year` kept for reading, Czech `someday` becomes *Jednoho dne* in both key families, `toast.horizonExtended`; keys of removed items deleted from both languages.
-- [ ] T2.12 - Seed (G6): `assets/playground-seed.json` vision rewritten to current values (quarter-sized steps `3m`, year goals `12m`), then `node scripts/inject-playground-seed.mjs`; `addVisionExamples` stamps `horizonAt` with the seed time.
-- [ ] T2.13 - Bridge: `set_horizon` enum `3m, 12m, years, someday, none`; `year` answers `bad_args` naming `3m` and `12m`; `projectIntention` returns `horizon` as stored for the four values and `year` (anything else `null`), plus `horizonAt` and `due`; tool docs; `npm run mcp:baseline`.
-- [ ] T2.14 - Docs: `docs/specs/vision-canvas.md` (horizon values, `horizonAt`, pointer to this spec), `CLAUDE.md` data model block, Help's horizon row.
-- [ ] T2.15 - `tests/vision-horizons.test.js` (spec section 8, row 2): H1 to H6; due at window plus one day and not at window minus one day with an injected clock; inherited never due; G1 to G5; filter order and `1` to `5`; menu items per current value. `tests/vision-horizon-filter.test.js` and `tests/vision-achieved.test.js` updated only where they name the old values; list every other test file touched and why.
-- [ ] T2.16 - `npm test` + `npm run validate` + `npm run csp` green; `tests/onboarding-vision.test.js` and `tests/vision-seed.test.js` pass with the rewritten seed.
+- [x] T2.1 - Values: `VISION_HORIZONS = { '3m', '12m', 'years', 'someday' }`; `LEGACY_HORIZON = 'year'`; `HORIZON_WINDOW_DAYS = { '3m': 92, '12m': 365 }`; one helper (`isGoalHorizon(h)`) true for the four values and the legacy one, used by `effectiveHorizon` and through it `canBeAchieved` (G1).
+- [x] T2.2 - `horizonAt` added to `VISION_NODE_FIELDS`; `stripVisionNode` deletes it when the node has no horizon (H5); never invented by a validator (H4).
+- [x] T2.3 - `applyHorizon(id, horizon)`: a real change sets `horizonAt` to now in the same `touchNode`; clearing deletes it (H1). `setHorizon` keeps its no-op on the current value (no restamp) and accepts only the four values or none; `year` is never written.
+- [x] T2.4 - The filter stamp on a new intention in `applyLabelEdit` goes through the same stamp (`horizonAt` set); a legacy node shown under *Within a year* does not hand `year` or anything else to a new child by mistake: a new intention under the `12m` filter takes `12m` unless it already inherits a goal horizon that the filter shows.
+- [x] T2.5 - `isHorizonDue(node, now = Date.now())` (H3, H4): own `3m` / `12m`, valid `horizonAt`, now past stamp plus window; never for an inherited horizon, a let-go or an achieved node, or a missing stamp.
+- [x] T2.6 - `applyExtendHorizon(id)` + `extendHorizon(id)` (H6): restamp `horizonAt`, keep the horizon; refused unless the node has `3m` or `12m` of its own; one vision undo step; toast.
+- [x] T2.7 - Sprite: `icon-calendar-event` (for `12m`) and the clock used for the due badge if the sprite has none. `HORIZON_ICONS`: `3m` calendar-bolt, `12m` calendar-event, legacy `year` calendar-bolt.
+- [x] T2.8 - Map badges in `makeNodeGroup` and the width measure: legacy node wears calendar-bolt plus the small question mark the no-horizon badge uses (G2); a due goal wears one more right-hand badge, a small clock in the muted colour, next to its horizon badge (2.4). Nothing else changes on the node.
+- [x] T2.9 - Filter: `HORIZON_FILTER_ORDER = ['3m', '12m', 'years', 'someday', 'none']`; `horizonFilterMatchSet` shows a legacy node under `12m` (G3); the filter menu and button face; hotkeys `1` to `5` on the Vision with the existing rules.
+- [x] T2.10 - Context menu: HTML items `ctx-horizon-3m`, `ctx-horizon-12m` (siblings of the existing ones), `ctx-horizon-year` removed with its listener; `showContextMenu` offers the four values and *No horizon*, hides the current one, and on a legacy node offers all four (G4).
+- [x] T2.11 - i18n: `menu.horizon.3m`, `menu.horizon.12m`, `horizon.3m`, `horizon.12m`, legacy `horizon.year` kept for reading, Czech `someday` becomes *Jednoho dne* in both key families, `toast.horizonExtended`; keys of removed items deleted from both languages.
+- [x] T2.12 - Seed (G6): `assets/playground-seed.json` vision rewritten to current values (quarter-sized steps `3m`, year goals `12m`), then `node scripts/inject-playground-seed.mjs`; `addVisionExamples` stamps `horizonAt` with the seed time.
+- [x] T2.13 - Bridge: `set_horizon` enum `3m, 12m, years, someday, none`; `year` answers `bad_args` naming `3m` and `12m`; `projectIntention` returns `horizon` as stored for the four values and `year` (anything else `null`), plus `horizonAt` and `due`; tool docs; `npm run mcp:baseline`.
+- [x] T2.14 - Docs: `docs/specs/vision-canvas.md` (horizon values, `horizonAt`, pointer to this spec), `CLAUDE.md` data model block, Help's horizon row.
+- [x] T2.15 - `tests/vision-horizons.test.js` (spec section 8, row 2): H1 to H6; due at window plus one day and not at window minus one day with an injected clock; inherited never due; G1 to G5; filter order and `1` to `5`; menu items per current value. `tests/vision-horizon-filter.test.js` and `tests/vision-achieved.test.js` updated only where they name the old values; list every other test file touched and why.
+- [x] T2.16 - `npm test` + `npm run validate` + `npm run csp` green; `tests/onboarding-vision.test.js` and `tests/vision-seed.test.js` pass with the rewritten seed.
 
 **AC:** a horizon is a window that starts when it is set; a goal whose window passed wears a quiet clock; "This year" is readable everywhere, writable nowhere, and asks to be decided.
-**Verify:** browser on localhost, light and dark: set each horizon from the menu, filter with `1` to `5`, check a legacy node (seed one through the console on localhost only) and a due node (stamp in the past).
+**Verify (not done by the implementer, left to the checkpoint reviewer):** browser on localhost, light and dark: set each horizon from the menu, filter with `1` to `5`, check a legacy node (seed one through the console on localhost only) and a due node (stamp in the past).
+
+### R2 deviations and decisions
+
+- Legacy badge (G2): `year` wears `calendar-bolt` plus the `calendar-question` badge drawn right after it (`visionLegacyMark`); the question carries the `horizon-badge` class so the horizon tip teaches it. Alternative: a combined glyph, rejected as a new icon for no gain.
+- Due badge: a new sprite `icon-clock`, class `due-badge`, ink `var(--text-secondary)`; `updateNodeUI`'s repaint excludes `.due-badge` (as it does the starving and achieved badges) so a repaint does not recolour it. Width measure and drawing read the same helpers (`visionLegacyMark`, `visionDueIcon`).
+- `setHorizon` now refuses (returns false) any non-null value outside the four, `year` included; before, an unknown value meant "clear". Reason: `year` must never be written and must not silently wipe a horizon.
+- `canExtendHorizon` also refuses a let-go or achieved goal (never due, so nothing to extend). No Extend menu item (spec: the walk-through and the bridge come later).
+- `HORIZON_MENU_VALUES` is the same array as `HORIZON_FILTER_ORDER`: one list for the filter, the menu items and their click wiring. Legacy `year` shows under `12m` through `horizonFilterKey`, also used by the new-intention stamp so a step under a legacy parent that the filter shows is not stamped.
+- No i18n key names the legacy "This year" any more: the filter folds it under *Within a year* and no tooltip exists, so `menu.horizon.year` was deleted in both languages (the Help text names it literally in prose). The `horizon.*` key family named in the todo does not exist in this build; only `menu.horizon.*` did. Added `toast.horizonExtended`. Czech *Jednou* became *Jednoho dne*; tips, Help rows and the hotkey tip (`1` to `5`) updated in both languages.
+- Seed: `year` mapped to `12m` for year goals (Sara, hire, summer trip, marathon, read 20 books) and `3m` for quarter-sized steps (50 pushups, build with AI agents). `addVisionExamples` stamps `horizonAt` with the seed time.
+- Bridge: `set_horizon` answer carries `horizonAt` and `due` through the shared projection; the `year` message names `3m` and `12m`. New error code `not_ready` (see nit 2). `npm run mcp:baseline` run; diff read: only the `set_horizon` description and enum and one sentence of the instructions changed. `mcp:publish` not run.
+- Docs: `vision-canvas.md` (values, `horizonAt` row 5a, never-on-a-vision-node list with the five missing fields, deny-list wording, filter, menu, i18n, a pointer to `vision-review.md`), `agent-bridge.md`, `mcp/README.md`, `CLAUDE.md`, `vision-link.md` L3 and `vision-review.md` 2.2 wording (no allow-list entry any more).
+- `VISION_NODE_FIELDS` deleted (it was dead); its field list lives in a comment.
+
+### R2 existing tests touched
+
+| # | File | Change | Reason |
+|---|---|---|---|
+| 1 | `tests/agent-bridge.test.js` | `set_horizon` with `year` became `12m` in two tests; the `read_vision` projection gained `horizonAt: null, due: false` | `year` is no longer writable; the projection gained two fields |
+| 2 | `tests/onboarding-vision.test.js` | seed horizon set now `3m, 12m, years, someday, none`; filter tip keys `1` to `5` | rewritten seed; five filter cells |
+| 3 | `tests/vision-horizon-filter.test.js` | the filter cell `year` became `12m` (four spots) and one title | the legacy node is read under `12m` (G3) |
+| 4 | `tests/vision-writes.test.js` | `setHorizon('k1', 'year')` became `'3m'`; the menu id lists name `ctx-horizon-3m` and `-12m` instead of `-year` | `year` not writable, item removed |
+| 5 | `tests/vision-link-ui.test.js`, `tests/vision-serving.test.js` | three source-pattern regexes extended for the two new badge helpers and the `:not(.due-badge)` repaint exclusion | the same pins, with the new badges in them |
+| 6 | `tests/vision-compat.test.js` | the week-only membership list gained `schedPath`, `labelCs`, `commentsCs` (carried-over nit 1); the one-field-at-a-time check gives the node a horizon so its `horizonAt` is not dropped by H5 | nit 1; H5 |
+| 7 | `tests/setup.js` | new exports and two `_state` getters | new functions |
+
+New tests: `tests/vision-horizons.test.js` (24), plus in `tests/agent-bridge.test.js` the `set_horizon` / projection test, the `not_ready` test (nit 2) and the vision_activity week-first sort test (nit 3).
+
+### R2 carried-over nits
+
+1. Membership list: done (row 6 above).
+2. `bridgeRunTool` now asks the lookup up to three times, then answers the new retryable `not_ready` instead of a false `bad_args`; listed in the agent-bridge spec's error codes.
+3. `vision_activity` sorts by week (newest first), then `doneAt`.
+4. See the C3 line under "R1 deviations and decisions".
+
 
 ### CHECKPOINT 2 - reviewer passes (browser) before R3
 

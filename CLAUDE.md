@@ -22,7 +22,8 @@ weekData = {
       unplannedAt,           // set when marked unplanned
       droppedAt,             // set when marked dropped
       // Vision nodes only:
-      horizon,               // 'year' | 'years' | 'someday', absent = none
+      horizon,               // '3m' | '12m' | 'years' | 'someday', absent = none; legacy 'year' is read, never written
+      horizonAt,             // ISO, set with the horizon by applyHorizon, deleted with it; 3m/12m are windows from it (92/365 days, isHorizonDue)
       collapsed,             // layout only (touchLayout): children not drawn
       _ts,                   // epoch ms - Drive merge conflict resolution, content only
       _posTs }               // epoch ms - same role for `offX`/`offY`/`side` alone

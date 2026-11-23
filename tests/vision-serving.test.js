@@ -386,15 +386,15 @@ describe('review round 1', () => {
   const node = id => vision.nodes.find(n => n.id === id);
 
   it('the surgical repaint leaves the starving mark and the trophy their own ink', () => {
-    expect(src()).toMatch(/querySelectorAll\('use:not\(\.comment-badge-icon\):not\(\.starving-badge\):not\(\.achieved-badge\)'\)/);
+    expect(src()).toMatch(/querySelectorAll\('use:not\(\.comment-badge-icon\):not\(\.starving-badge\):not\(\.achieved-badge\):not\(\.due-badge\)'\)/);
   });
 
   it('the width measure counts the mark and the line the drawing draws, through the same helpers', () => {
     const s = src();
-    expect(s).toMatch(/visionAchieved\(node\), visionStarvingIcon\(node\), visionHorizonIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
+    expect(s).toMatch(/visionAchieved\(node\), visionStarvingIcon\(node\), visionHorizonIcon\(node\), visionLegacyMark\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
     expect(s).toMatch(/const servingLine = servingLineFor\(node\);\s+if \(servingLine\) label = `\$\{label\}\\n\$\{servingLine\}`;/);
     expect(s).toMatch(/const starvingIcon\s*=\s*!isCenter \? visionStarvingIcon\(node\) : null;/);
-    expect(s).toMatch(/horizonIcon,\s+starvingIcon,\s+anchorIcon,/);
+    expect(s).toMatch(/horizonIcon,\s+legacyMark,\s+dueIcon,\s+starvingIcon,\s+anchorIcon,/);
   });
 
   it('the node is taller with a serving line than without (criterion 5: unchanged with no link)', async () => {

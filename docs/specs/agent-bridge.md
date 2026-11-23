@@ -211,7 +211,7 @@ Day numbers: the agent uses ISO weekdays `1`-`7` (Monday = 1, Sunday = 7). The p
 | 14 | `undo` / `redo` | none | `undo` / `redo` | The shared stack: it undoes the last action whoever made it, as `Ctrl+Z` does. The result says which action was undone so the agent can tell. |
 | 15 | `get_stats` | none | `computeWeekStats` | The week in view: `week`, `global` and `perBranch` counts only, never the raw `leaves` list (the week read carries the tasks). Read-only, no snapshot. |
 | 16 | `open_vision` | none | `switchView('vision')` | Vision Canvas (`docs/specs/vision-canvas.md`, section 6). Navigation, no undo entry. Required before any write to a vision node, as `open_week` is before writing another week. Returns the projection of section 8.4. |
-| 17 | `set_horizon` | `id`, `horizon` in `year, years, someday, none` | `applyHorizon` (body of `setHorizon`) | Vision only; `wrong_type` on a week node. Same no-op rule as `set_priority`. |
+| 17 | `set_horizon` | `id`, `horizon` in `3m, 12m, years, someday, none` (`year` is read, never set: `bad_args` naming `3m` and `12m`) | `applyHorizon` (body of `setHorizon`) | Vision only; `wrong_type` on a week node. Same no-op rule as `set_priority`. |
 | 18 | `rename_branch` | `branch`, `label` | label set literally, `touchNode` | The record in view, a week or the Vision. Same label rules as `add_branch`; the same label is a no-op. |
 | 19 | `delete_branch` | `branch` | `deleteBranch` | The branch and its subtree, as the context menu deletes it; `deleteBranch` takes the snapshot. The last branch is refused with `wrong_type`. Async, inside the record's lock. |
 | 20 | `show_task` | `id`, `week?` | `findInMindmap` | "Show me". Opens the record that holds the node: the record in view, else the `week` given, else the other record (the Vision behind a week, the week behind the Vision), else the newest stored week that has it (`open_week` / `open_vision` paths). Then zooms the map in on it and pulses it, on the Mindmap or the Vision as fits. Navigation, no undo entry, queued like `open_week`. The page returns a `browser` name hint from its user agent; the server brings that browser to the front (macOS: the application owning the tab's socket via `lsof`, else the hint, through `open -a`) and answers `raised`. A web page cannot raise its own window, which is why the server does it. |
@@ -246,11 +246,11 @@ A task also carries `vision`: null, `{ id, label, inherited }` for a link that r
 
 ```
 { branches: [{ id, label, color, intentions: [
-    { id, label, priority, horizon, letGo, letGoAt, achieved, achievedAt, comments,
+    { id, label, priority, horizon, horizonAt, due, letGo, letGoAt, achieved, achievedAt, comments,
       children: [ ...same shape... ] } ] }] }
 ```
 
-`horizon` is `year`, `years`, `someday` or null; `letGo` / `letGoAt` are the node's `dropped` / `droppedAt`; `achieved` / `achievedAt` say a goal was reached (never both with `letGo`). `collapsed`, positions and stamps are omitted. Tool results on a vision node return it in this shape.
+`horizon` is `3m`, `12m`, `years`, `someday`, the legacy `year` (as stored) or null (an unknown string reads as null); `horizonAt` is the ISO stamp of the moment it was set or null; `due` is true when its own `3m` / `12m` window has passed; `letGo` / `letGoAt` are the node's `dropped` / `droppedAt`; `achieved` / `achievedAt` say a goal was reached (never both with `letGo`). `collapsed`, positions and stamps are omitted. Tool results on a vision node return it in this shape.
 
 `served` is `{ done4w, rollup4w, lastServedWeek, starving }` from the serving cache (`docs/specs/vision-link.md` 4), or null while none has been computed; `read_vision` and `open_vision` settle a computation first, so a read is not empty-handed.
 
@@ -273,7 +273,7 @@ The server answers a bad token by closing with reason `refused`; there is no sep
 
 `week-saved` is emitted from two places: `saveWeek` (user, agent) and `_commitRemoteMerge` **whenever the merged content differs from what the page held** - not only at the existing `tabChannel` post, which fires only when `scheduleUpload` is true and so stays silent on a clean Drive pull. Together they cover every origin: user, agent, other tab, Drive. The server turns it into MCP `notifications/resources/updated` for subscribed clients.
 
-Error codes: `no_app_tab`, `unknown_tool`, `bad_args`, `not_found` (node id), `not_in_view` (the id lives in the record not in view: the week behind the Vision, or the Vision behind a week), `wrong_type` (e.g. tick on a task without ticks), `needs_choice` (delete of an occurrence without `scope`), `user_busy` (section 7.2a), `rate_limited`, `refused` (pairing), `timeout` (no answer from the page in 60 s), `internal` (an unexpected exception, after rollback).
+Error codes: `no_app_tab`, `unknown_tool`, `bad_args`, `not_found` (node id), `not_in_view` (the id lives in the record not in view: the week behind the Vision, or the Vision behind a week), `wrong_type` (e.g. tick on a task without ticks), `needs_choice` (delete of an occurrence without `scope`), `user_busy` (section 7.2a), `not_ready` (a call that carries a Vision link while the Vision has not loaded: retry), `rate_limited`, `refused` (pairing), `timeout` (no answer from the page in 60 s), `internal` (an unexpected exception, after rollback).
 
 ---
 

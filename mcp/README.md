@@ -123,7 +123,7 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `move_task` | Moves a task with its sub-tasks under another task or to a branch, at an index, as a drag does. Keeps ids, status, days, ticks and comments; use it instead of delete and re-add. Week or Vision. |
 | `set_status` | Marks a task done, undone, dropped, unplanned or planned. On the Vision only dropped (let go), achieved (a goal reached: only an intention with a horizon) and undone (take back). |
 | `set_vision_link` | Links a week task to the Vision intention it serves (its sub-tasks inherit), marks it as operations (`none`) or drops its own link (`clear`). Week only. |
-| `set_horizon` | Vision only: when an intention is meant to happen (year, years, someday, none). |
+| `set_horizon` | Vision only: when an intention is meant to happen (3m, 12m, years, someday, none; a 3m or 12m is a window from when it was set, and the intention reads `due` once it has passed). |
 | `set_priority` | Sets normal, high or critical priority. |
 | `set_days` | Replaces a task's weekdays (1 = Monday ... 7 = Sunday). |
 | `tick_task` | Records repetitions of an Nx task. |

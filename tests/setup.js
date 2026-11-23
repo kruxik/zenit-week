@@ -517,6 +517,8 @@ _state.refreshDataSummary = function() { return refreshDataSummary(); };
 _state.setActiveDayFilter = function(v) { activeDayFilter = v; };
 _state.setHorizonFilter = function(v) { activeHorizonFilter = v; };
 _state.getHorizonFilter = function() { return activeHorizonFilter; };
+_state.getHorizonFilterOrder = function() { return HORIZON_FILTER_ORDER; };
+_state.getHorizonMenuValues = function() { return HORIZON_MENU_VALUES; };
 _state.getVisionWeekOnlyFields = function() { return VISION_WEEK_ONLY_FIELDS; };
 _state.setViewLevel = function(v) { currentViewLevel = v; pebblesExtraDepth = 0; };
 _state.closeViewLevels = function() { closeViewLevels(); };
@@ -833,8 +835,16 @@ export const {
   expandInView,
   mindmapNodeBounds,
   applyHorizon,
+  applyExtendHorizon,
+  extendHorizon,
+  isHorizonDue,
+  isGoalHorizon,
+  canBeAchieved,
+  horizonFilterKey,
   horizonFilterMatchSet,
   visionHorizonIcon,
+  visionLegacyMark,
+  visionDueIcon,
   weekAnchorIcon,
   addIntentionToWeek,
   computeVisionShare,

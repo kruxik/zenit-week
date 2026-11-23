@@ -1163,7 +1163,7 @@ describe('vision', () => {
     const v = await call('read_vision', {});
     expect(_state.getMapKind()).toBe('week');
     expect(v.branches[0].intentions[0]).toEqual({
-      id: 'nv1', label: 'Live by the sea', priority: 'normal', horizon: null,
+      id: 'nv1', label: 'Live by the sea', priority: 'normal', horizon: null, horizonAt: null, due: false,
       letGo: false, letGoAt: null, achieved: false, achievedAt: null, comments: '', children: [],
       // The serving is settled before a read (vision-link spec 6, row 4).
       served: { done4w: 0, rollup4w: 0, lastServedWeek: null, starving: false },
@@ -1282,7 +1282,7 @@ describe('vision', () => {
 
   test('set_status achieved: a goal with a horizon is achieved, shown in zenit://vision; undone takes it back', async () => {
     await call('open_vision', {});
-    await call('set_horizon', { id: 'nv1', horizon: 'year' });
+    await call('set_horizon', { id: 'nv1', horizon: '12m' });
     const depth = visionUndo();
     const r = await call('set_status', { id: 'nv1', status: 'achieved' });
     expect(r).toMatchObject({ id: 'nv1', achieved: true, letGo: false });
@@ -1334,9 +1334,28 @@ describe('vision', () => {
     expect(visionUndo()).toBe(0);
   });
 
+  test('set_horizon takes 3m, 12m, years, someday, none; year is bad_args naming the new values; read_vision shows horizonAt and due', async () => {
+    await call('open_vision', {});
+    const err = await call('set_horizon', { id: 'nv1', horizon: 'year' }).catch(e => e);
+    expect(err.code).toBe('bad_args');
+    expect(err.message).toMatch(/3m/);
+    expect(err.message).toMatch(/12m/);
+    const r = await call('set_horizon', { id: 'nv1', horizon: '3m' });
+    expect(r.horizon).toBe('3m');
+    expect(typeof r.horizonAt).toBe('string');
+    expect(r.due).toBe(false);
+    node('nv1').horizonAt = new Date(Date.now() - 100 * 86400000).toISOString();
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: '3m', due: true });
+    node('nv1').horizon = 'year';
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: 'year', due: false });
+    node('nv1').horizon = 'decade';
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: null, horizonAt: null, due: false });
+    await expect(codeOf(call('set_horizon', { id: 'nv1', horizon: 'none' }))).resolves.not.toBe('bad_args');
+  });
+
   test('set_horizon on a week node is wrong_type', async () => {
     const id = addActivity('Gym');
-    await expect(codeOf(call('set_horizon', { id, horizon: 'year' }))).resolves.toBe('wrong_type');
+    await expect(codeOf(call('set_horizon', { id, horizon: '12m' }))).resolves.toBe('wrong_type');
   });
 
   test('week reads of the week in view say not_in_view on the Vision', async () => {
@@ -1500,6 +1519,19 @@ describe('vision', () => {
       await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'X', vision: 'none' }))).resolves.toBe('bad_args');
     });
 
+    test('a link write while the vision lookup cannot load answers the retryable not_ready, never a false bad_args', async () => {
+      sandbox._setVisionLookup(null);
+      const real = sandbox.refreshVisionLookup;
+      sandbox.refreshVisionLookup = async () => null;
+      try {
+        const err = await call('add_task', { branch: branchId(), label: 'X', vision: 'nv1' }).catch(e => e);
+        expect(err.code).toBe('not_ready');
+        expect(undoDepth()).toBe(0);
+      } finally { sandbox.refreshVisionLookup = real; }
+      sandbox._setVisionLookup(VISION());
+      expect((await call('add_task', { branch: branchId(), label: 'X', vision: 'nv1' })).vision).toMatchObject({ id: 'nv1' });
+    });
+
     test('add_task: an explicit vision wins over a remembered name; without it the memory still applies', async () => {
       await sandbox.saveWeekIDB('2026-44', weekRec([{ id: 'm', label: 'Read daily', vision: 'none' }, { id: 'm2', label: 'Sail often', vision: 'nv1' }]));
       sandbox._setVisionLookup(VISION());
@@ -1652,6 +1684,13 @@ describe('vision', () => {
       expect(by.nv1.done.map(d => d.taskId)).toEqual(['t1', 't6']);
       expect(by.nv2.done.map(d => d.taskId)).toEqual(['t5']);
       expect(r.intentions.map(i => i.id).sort()).toEqual(['nv1', 'nv1a', 'nv2']);
+    });
+
+    test('vision_activity sorts by week first: a done leaf with no doneAt in the newest week leads', async () => {
+      await sandbox.saveWeekIDB(wkey(0), weekRec([{ id: 'n1', label: 'No stamp', vision: 'nv1', done: true }]));
+      await sandbox.saveWeekIDB(wkey(2), weekRec([{ id: 'o1', label: 'Older', vision: 'nv1', done: true, doneAt: doneAt(2) }]));
+      const r = await call('vision_activity', { id: 'nv1' });
+      expect(r.intentions[0].done.map(d => d.taskId)).toEqual(['n1', 'o1']);
     });
 
     test('vision_activity with an id returns that intention only, empty when it received nothing', async () => {

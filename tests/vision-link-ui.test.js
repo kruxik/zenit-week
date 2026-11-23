@@ -204,7 +204,7 @@ describe('the anchor badge', () => {
     // The stub has no text metrics, so a width cannot be compared here; what keeps
     // the label centred is that both sites read the one condition.
     const src = readFileSync(resolve(import.meta.dirname, '../zenit-week.html'), 'utf8');
-    expect(src).toMatch(/visionHorizonIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
+    expect(src).toMatch(/visionHorizonIcon\(node\), visionLegacyMark\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
     expect(src).toMatch(/const anchorIcon\s*=\s*!isCenter \? weekAnchorIcon\(node\) : null;/);
     expect(src.match(/#icon-telescope/g).length).toBeGreaterThanOrEqual(3);
   });
