@@ -1,5 +1,8 @@
 import { describe, test, expect, beforeEach } from 'vitest';
-import { shouldRefitForExtentChange, applyRemoteMerge, fnv1a32, _state } from './setup.js';
+import {
+  shouldRefitForExtentChange, applyRemoteMerge, fnv1a32, _state,
+  fitMindmapView, refitForResize, viewMovedSinceFit,
+} from './setup.js';
 
 // A sync may move the viewport only when the map changed size enough that the
 // user would otherwise be looking at the wrong part of it. The threshold is
@@ -87,10 +90,60 @@ describe('refit judges the merge alone', () => {
     expect(_state.getZoom()).toBe(1.7);
   });
 
-  test('a merge that fills the map still refits', async () => {
+  test('a merge that resizes the map refits a view the user has not moved', async () => {
     _state.set(week([task('t0')]));
+    fitMindmapView();
+    const fitted = _state.getZoom();
+    await applyMerge(week(ids(30).map(id => task(id, { _ts: 2 }))));
+    expect(_state.getZoom()).not.toBe(fitted);
+    expect(viewMovedSinceFit()).toBe(false);
+  });
+
+  test('hands off: the same merge leaves a view the user moved alone', async () => {
+    _state.set(week([task('t0')]));
+    fitMindmapView();
+    _state.setViewport({ panX: 40, panY: 50, zoom: 1.7 });
+    await applyMerge(week(ids(30).map(id => task(id, { _ts: 2 }))));
+    expect(_state.get().nodes.length).toBeGreaterThan(30);
+    expect(_state.getZoom()).toBe(1.7);
+  });
+
+  test('a map filling up from nothing refits whatever the view', async () => {
+    _state.set({ nodes: [], tombstones: [], crdtVersion: 1, savedAt: 1000 });
     _state.setViewport({ panX: 40, panY: 50, zoom: 1.7 });
     await applyMerge(week(ids(30).map(id => task(id, { _ts: 2 }))));
     expect(_state.getZoom()).not.toBe(1.7);
+  });
+});
+
+// The same rule for a window resize: it re-frames the app's own fit and leaves a
+// view the user moved where it is, until they ask for a fit again.
+describe('resize refit keeps hands off a moved view', () => {
+  beforeEach(() => {
+    _state.reset();
+    _state.setCurrentView('mindmap');
+    _state.set({ nodes: [
+      { id: 'work', type: 'branch', branch: 'work', label: 'work', children: ['a', 'b'], _ts: 1 },
+      { id: 'a', type: 'activity', branch: 'work', parent: 'work', label: 'A', children: [], _ts: 1 },
+      { id: 'b', type: 'activity', branch: 'work', parent: 'work', label: 'B', children: [], _ts: 1 },
+    ] });
+  });
+
+  test('an untouched fit is re-framed', () => {
+    fitMindmapView();
+    expect(viewMovedSinceFit()).toBe(false);
+    refitForResize();
+    expect(viewMovedSinceFit()).toBe(false);
+  });
+
+  test('a zoomed view survives the resize, and F takes it back', () => {
+    fitMindmapView();
+    _state.setViewport({ panX: 40, panY: 50, zoom: 1.7 });
+    expect(viewMovedSinceFit()).toBe(true);
+    refitForResize();
+    expect(_state.getZoom()).toBe(1.7);
+    fitMindmapView();
+    expect(_state.getZoom()).not.toBe(1.7);
+    expect(viewMovedSinceFit()).toBe(false);
   });
 });

@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-z+qVQnQQJs4BRjkPanidecfuIhgY/44wMjVLztIBVf8=';
+               'sha256-q1V1V3TMNk873sXUHL4UBXN8qb8cquIsDRWo6XcKB9c=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -27174,6 +27174,19 @@ function shouldRefitForExtentChange(before, after, ratio = REFIT_EXTENT_RATIO) {
   return Math.max(grew, shrank) > ratio;
 }
 
+// Hands off: the zoom and pan the last fit produced. A view that still matches
+// it is the app's own framing and may be re-framed when the window or the map
+// changes; a view that has moved since - a wheel, a pinch, a pan, a jump to a
+// task - is the user's, and nothing unasked may fit over it (a resize, a sync).
+// The asked-for fits (F, the logo, a week change, a view swap) call
+// fitMindmapView directly and start a new framing. null until the first fit: a
+// view restored by a reload is one the user left, so it counts as moved.
+let _fitView = null;
+function viewMovedSinceFit() {
+  return !_fitView || zoom !== _fitView.zoom ||
+         panX !== _fitView.panX || panY !== _fitView.panY;
+}
+
 // A sync must not yank the viewport out from under a hand that is on it.
 function _viewportIsBusy() {
   return isPanning || dragState.activeNodeId !== null ||
@@ -27189,6 +27202,8 @@ function _viewportIsBusy() {
 // the merge's doing, and a one-field change arriving must not reset their zoom.
 function maybeRefitAfterRemoteChange(before) {
   if (!isMapView() || _viewportIsBusy()) return;
+  // A map that held nothing had nothing to look at, so there is no view to keep.
+  if (before && viewMovedSinceFit()) return;
   if (!shouldRefitForExtentChange(before, mindmapContentExtent())) return;
   fitMindmapView();
 }
@@ -27272,6 +27287,7 @@ function fitMindmapView() {
     panY = bandMidY;
   }
   applyTransform();
+  _fitView = { zoom, panX, panY };
 }
 
 async function resetView() {
@@ -33490,6 +33506,9 @@ function refitForResize() {
   if (canvasEl && getComputedStyle(canvasEl).display === 'none') return;
   _resizeRefitWidth = window.innerWidth;
   _resizeRefitHeight = window.innerHeight;
+  // The viewport is still recorded as handled, so the settle pass does not
+  // come back for a view the user has made their own.
+  if (viewMovedSinceFit()) return;
   fitMindmapView();
 }
 window.addEventListener('resize', () => {

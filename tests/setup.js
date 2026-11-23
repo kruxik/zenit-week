@@ -82,6 +82,8 @@ function elementStub() {
 // window.addEventListener is stubbed so the 'load' callback never fires.
 const sandboxMediaQueries = {};
 const sandbox = {
+  // Nothing is styled here: every element reads as laid out and unstyled.
+  getComputedStyle: () => ({ display: '', getPropertyValue: () => '' }),
   crypto: globalThis.crypto,
   structuredClone: globalThis.structuredClone,
   URL: globalThis.URL,
@@ -1104,6 +1106,9 @@ export const {
   signOut,
   shouldRefitForExtentChange,
   mindmapContentExtent,
+  fitMindmapView,
+  refitForResize,
+  viewMovedSinceFit,
   _state,
 } = sandbox;
 
