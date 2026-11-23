@@ -150,6 +150,21 @@ describe('validateAndRepairVisionHistory', () => {
   });
 });
 
+describe('discarded walk-throughs', () => {
+  it('keeps only non-empty string ids, sorted and unique, and unites them in a merge', () => {
+    expect(validateAndRepairVisionHistory({ discarded: ['b', 'a', 'b', '', 3, null] }).discarded).toEqual(['a', 'b']);
+    expect(validateAndRepairVisionHistory({ discarded: 'x' }).discarded).toEqual([]);
+    expect(mergeVisionHistory(hist({ discarded: ['b'] }), hist({ discarded: ['a'] })).discarded).toEqual(['a', 'b']);
+  });
+
+  it('drops a walk-through whose id is discarded, whichever side holds it', () => {
+    const cur = { id: 'w1', startedAt: '2026-01-01T00:00:00.000Z', updatedAt: 5, decisions: {} };
+    expect(validateAndRepairVisionHistory({ current: cur, discarded: ['w1'] }).current).toBeNull();
+    expect(mergeVisionHistory(hist({ current: cur }), hist({ discarded: ['w1'] })).current).toBeNull();
+    expect(mergeVisionHistory(hist({ discarded: ['w1'] }), hist({ current: cur })).current).toBeNull();
+  });
+});
+
 describe('mergeVisionHistory', () => {
   describe('S1 snapshots', () => {
     it('unites by id and orders by at', () => {
@@ -180,6 +195,12 @@ describe('mergeVisionHistory', () => {
       expect(ids(mergeVisionHistory(l, r))).toEqual(ids(mergeVisionHistory(r, l)));
     });
 
+    it('orders by at, not by id', () => {
+      const l = hist({ snapshots: [snap('a', D3), snap('b', D1)] }), r = hist({ snapshots: [snap('c', D2)] });
+      expect(ids(mergeVisionHistory(l, r))).toEqual(['b', 'c', 'a']);
+      expect(ids(mergeVisionHistory(r, l))).toEqual(['b', 'c', 'a']);
+    });
+
     it('snapshots with one instant order by id, on both sides alike', () => {
       const l = hist({ snapshots: [snap('z', D1)] }), r = hist({ snapshots: [snap('m', D1)] });
       expect(ids(mergeVisionHistory(l, r))).toEqual(['m', 'z']);
@@ -188,6 +209,13 @@ describe('mergeVisionHistory', () => {
   });
 
   describe('S2 lastReviewAt', () => {
+    it('one instant written two ways: the smaller string in both orders', () => {
+      const a = hist({ lastReviewAt: '2026-01-10T10:00:00.000Z' });
+      const b = hist({ lastReviewAt: '2026-01-10T11:00:00+01:00' });
+      expect(mergeVisionHistory(a, b).lastReviewAt).toBe('2026-01-10T10:00:00.000Z');
+      expect(mergeVisionHistory(b, a).lastReviewAt).toBe('2026-01-10T10:00:00.000Z');
+    });
+
     it('takes the later one, in both orders, and a missing one loses', () => {
       const l = hist({ lastReviewAt: D1 }), r = hist({ lastReviewAt: D3 });
       expect(mergeVisionHistory(l, r).lastReviewAt).toBe(D3);
@@ -267,6 +295,20 @@ describe('mergeVisionHistory', () => {
         expect(m.current.decisions.constructor).toBe('keep');
         expect(JSON.parse(JSON.stringify(m.current.decisions))).toEqual({ constructor: 'keep' });
       }
+    });
+
+    it('same id, one instant written two ways: the earlier start is the same string in both orders', () => {
+      const a = hist({ current: cur('w1', '2026-01-10T10:00:00.000Z', 10) });
+      const b = hist({ current: cur('w1', '2026-01-10T11:00:00+01:00', 10) });
+      expect(mergeVisionHistory(a, b).current.startedAt).toBe(mergeVisionHistory(b, a).current.startedAt);
+      expect(mergeVisionHistory(a, b).current.startedAt).toBe('2026-01-10T10:00:00.000Z');
+    });
+
+    it('same id, equal updatedAt: the whole result is the same in both orders', () => {
+      const a = hist({ current: cur('w1', D1, 10, { k: 'keep', only: 'edit' }) });
+      const b = hist({ current: cur('w1', D1, 10, { k: 'letgo' }) });
+      expect(mergeVisionHistory(a, b).current).toEqual(mergeVisionHistory(b, a).current);
+      expect(mergeVisionHistory(a, b).current.decisions.only).toBe('edit');
     });
 
     it('same id keeps the earlier startedAt', () => {
@@ -420,6 +462,24 @@ describe('mergeRemoteVisionHistory', () => {
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [mine] }));
     await mergeRemoteVisionHistory(hist({ snapshots: [snap('a', D1, { counts: { kept: 9 } })] }));
     expect((await _state.loadValueIDB(VISION_HISTORY_KEY)).snapshots[0]).toEqual(mine);
+  });
+
+  it('memory and disk each hold something the other lacks: the merge keeps both and the remote too', async () => {
+    _state.setVisionHistory(hist({ snapshots: [snap('mem', D1)], savedAt: 1 }));
+    await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('disk', D2)], savedAt: 2 }));
+    const { outcome, merged } = await mergeRemoteVisionHistory(hist({ snapshots: [snap('far', D3)] }));
+    expect(outcome).toBe('merged');
+    expect(ids(merged)).toEqual(['mem', 'disk', 'far']);
+    expect(ids(await _state.loadValueIDB(VISION_HISTORY_KEY))).toEqual(['mem', 'disk', 'far']);
+    expect(ids(_state.getVisionHistory())).toEqual(['mem', 'disk', 'far']);
+  });
+
+  it('memory ahead of the disk with an unchanged remote still writes the disk', async () => {
+    _state.setVisionHistory(hist({ snapshots: [snap('mem', D1)], savedAt: 1 }));
+    await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ savedAt: 2 }));
+    const { outcome } = await mergeRemoteVisionHistory(hist({ snapshots: [snap('mem', D1)] }));
+    expect(outcome).toBe('merged');
+    expect(ids(await _state.loadValueIDB(VISION_HISTORY_KEY))).toEqual(['mem']);
   });
 
   it('a remote finish ends a local paused walk-through', async () => {
@@ -682,6 +742,56 @@ describe('Vision history Drive sync', () => {
     expect(_state.getVisionSyncTimer()).toBeNull();
   });
 
+  it('a save after a failed pull uploads nothing and loses nothing; a later pull merges before the push', async () => {
+    remoteBody = hist({ snapshots: [snap('d1', D1), snap('d2', D2)] });
+    remoteStatus = 503;
+    expect(await syncVisionHistoryFromDrive()).toBe('error');
+    await saveVisionHistory(hist({ snapshots: [snap('new', D3)] }));
+    await syncVisionHistoryToDrive();
+    expect(seen.filter(r => r.kind === 'upload')).toEqual([]);
+    expect(_state.getVisionHistoryPulled()).toBe(false);
+    remoteStatus = 200;
+    await syncVisionHistoryToDrive();
+    const uploads = seen.filter(r => r.kind === 'upload');
+    expect(uploads).toHaveLength(1);
+    for (const id of ['d1', 'd2', 'new']) expect(uploads[0].body).toContain(`"id":"${id}"`);
+    expect(_state.getVisionHistoryPulled()).toBe(true);
+  });
+
+  it('a pull that fails after an earlier success puts the push behind a pull again', async () => {
+    remoteBody = hist({ snapshots: [snap('d1', D1)] });
+    expect(await syncVisionHistoryFromDrive()).toMatch(/merged|unchanged/);
+    expect(_state.getVisionHistoryPulled()).toBe(true);
+    remoteBody = hist({ snapshots: [snap('d1', D1), snap('d2', D2)] });
+    remoteStatus = 503;
+    expect(await syncVisionHistoryFromDrive()).toBe('error');
+    expect(_state.getVisionHistoryPulled()).toBe(false);
+    await saveVisionHistory(hist({ snapshots: [snap('d1', D1), snap('new', D3)] }));
+    seen.length = 0;
+    await syncVisionHistoryToDrive();
+    expect(seen.filter(r => r.kind === 'upload')).toEqual([]);
+    remoteStatus = 200;
+    await syncVisionHistoryToDrive();
+    const uploads = seen.filter(r => r.kind === 'upload');
+    expect(uploads).toHaveLength(1);
+    for (const id of ['d1', 'd2', 'new']) expect(uploads[0].body).toContain(`"id":"${id}"`);
+  });
+
+  it('a push with no pull yet pulls first, once', async () => {
+    await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('a', D1)] }));
+    await syncVisionHistoryToDrive();
+    expect(seen.map(r => r.kind)).toEqual(['download', 'upload']);
+    await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('a', D1), snap('b', D2)] }));
+    await syncVisionHistoryToDrive();
+    expect(seen.filter(r => r.kind === 'download')).toHaveLength(1);
+  });
+
+  it('an account switch forgets that the file was pulled', () => {
+    _state.setVisionHistoryPulled(true);
+    _state.forgetDriveAccountCaches();
+    expect(_state.getVisionHistoryPulled()).toBe(false);
+  });
+
   it('a failed upload is logged and shows no sync failure', async () => {
     server.use(http.patch('https://www.googleapis.com/upload/drive/v3/files/:id', () => new HttpResponse(null, { status: 400 })));
     _state.setSyncStatus('connected');
@@ -733,6 +843,7 @@ describe('changes feed routing', () => {
     await syncVisionHistoryToDrive();
     const own = _state.getVisionHistorySyncedHash();
     expect(own).not.toBeNull();
+    downloads.length = 0; // the push pulled once before it uploaded
     feed = [change('zenit-week-vision-history.json', 'file_history', String(own))];
     await pollDriveChanges('2026-01');
     expect(downloads).toEqual([]);
@@ -776,7 +887,8 @@ describe('flush on hide', () => {
     _state.flushAllPendingSyncToDrive();
     expect(_state.getVisionHistorySyncTimer()).toBeNull();
     await new Promise(r => setTimeout(r, 50));
-    expect(uploads).toContain('file_history');
+    // The push pulls first; the 404 sent it to a fresh file, which it then uploaded to.
+    expect(uploads).toEqual(['created']);
     expect(_state.getVisionHistorySyncedHash()).not.toBeNull();
   });
 });
@@ -1009,6 +1121,7 @@ describe('Drive upload and caches', () => {
   it('an upload answered 404 forgets the stale file id', async () => {
     _state.setAccessToken('t');
     _state.setDriveFileId(VISION_HISTORY_KEY, 'stale');
+    _state.setVisionHistoryPulled(true); // this test is about the upload's own 404
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('a', D1)] }));
     await syncVisionHistoryToDrive();
     expect(_state.getDriveFileId(VISION_HISTORY_KEY)).not.toBe('stale');
@@ -1026,7 +1139,7 @@ describe('Drive upload and caches', () => {
 describe('the wiring that has no seam to call', () => {
   const html = readFileSync(resolve(__dirname, '../zenit-week.html'), 'utf8');
   const bodyOf = (name, len = 4500) => { const at = html.indexOf(name); expect(at).toBeGreaterThan(-1); return html.slice(at, at + len); };
-  const resets = /visionHistorySyncedHash = null;\s*lastSeenRemoteVisionHistoryHash = null;/;
+  const resets = /visionHistorySyncedHash = null;\s*lastSeenRemoteVisionHistoryHash = null;\s*visionHistoryPulled = false;/;
 
   it('a forced push and a reset from another device forget the history hashes', () => {
     expect(bodyOf('async function forcePushAllToDrive')).toMatch(resets);

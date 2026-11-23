@@ -462,6 +462,9 @@ _state.setLang   = function(l) {
   localStorage.setItem('zenit-week-lang', l);
 };
 _state.setAutoLayout = function(v) { autoLayout = v; };
+_state.getEditState = function() { return editState; };
+_state.getInlineInput = function() { return inlineInput; };
+_state.setVisionServing = function(v) { _visionServing = v; };
 _state.setEditState = function(v, inputVal) {
   editState = v;
   if (inputVal !== undefined) inlineInput.value = inputVal;
@@ -550,6 +553,7 @@ _state.resetPlaygroundNudge = function() { _playgroundNudgeDone = false; _playgr
 _state.setPlaygroundNudgeDone = function(v) { _playgroundNudgeDone = v; };
 _state.resetTips = function() { _tipsEnabled = true; _tipsSeen = {}; _coachmarkVisible = false; };
 _state.setCoachmarkVisible = function(v) { _coachmarkVisible = v; };
+_state.setColorPickerBranch = function(v) { colorPickerBranch = v; };
 // Signed-in identity for the root node's derived name. Both '' = signed out.
 _state.setGoogleUser = function(displayName, email, photoLink) {
   googleUserName  = displayName || '';
@@ -570,6 +574,7 @@ _state.resetSyncState = function() {
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
   visionHistorySyncedHash = null;
+  visionHistoryPulled = false;
   lastSeenRemoteVisionHistoryHash = null;
   forgetVisionHistory();
   _changesPageToken = null;
@@ -643,6 +648,14 @@ _state.getScheduleSyncedHash = function() { return scheduleSyncedHash; };
 _state.getVisionSyncedHash = function() { return visionSyncedHash; };
 _state.setVisionSyncedHash = function(v) { visionSyncedHash = v; };
 _state.getLastSeenRemoteVisionHash = function() { return lastSeenRemoteVisionHash; };
+_state.getReviewBarOn = function() { return _reviewBarOn; };
+_state.getReviewStepId = function() { return _reviewStepId; };
+_state.getReviewCommitAnswer = function() { return _reviewCommitAnswer; };
+_state.setReviewEditId = function(v) { _reviewEditId = v; };
+_state.getReviewFocusSet = function() { return _reviewFocusSet; };
+_state.getFocusedBranchId = function() { return focusedBranchId; };
+_state.getVisionHistoryPulled = function() { return visionHistoryPulled; };
+_state.setVisionHistoryPulled = function(v) { visionHistoryPulled = v; };
 _state.getVisionHistorySyncedHash = function() { return visionHistorySyncedHash; };
 _state.setVisionHistorySyncedHash = function(v) { visionHistorySyncedHash = v; };
 _state.getLastSeenRemoteVisionHistoryHash = function() { return lastSeenRemoteVisionHistoryHash; };
@@ -841,6 +854,19 @@ export const {
   flushAllPendingSyncToDrive,
   mergeRemoteVisionHistory,
   onPeerVisionHistorySaved,
+  visionReviewOrder,
+  visionReviewPending,
+  visionReviewCounts,
+  takeVisionSnapshot,
+  startVisionReview,
+  recordReviewDecision,
+  pauseVisionReview,
+  finishVisionReview,
+  discardVisionReview,
+  visionReviewMenuState,
+  commitVisionReviewStep,
+  syncReviewBarToHistory,
+  showNextStepNudge,
   syncVisionHistoryToDrive,
   syncVisionHistoryFromDrive,
   horizonWindowDays,
@@ -1158,7 +1184,7 @@ export const {
   hexToHsv,
   hsvToHex,
   // View switching
-  switchView, viewTabTarget, setViewTabPress,
+  switchView, setLanguage, viewTabTarget, setViewTabPress,
   // Edge drawing
   taperedPathD,
   // Zoom

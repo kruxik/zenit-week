@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-LX56T4hoy3j8NzhXX2snk6bKjiUbDKExWOn055BVbHg=';
+               'sha256-FRCEncd06B4KZkJTDOjLkzC6w6ggG6NYvkK4V6UsdxQ=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -803,6 +803,7 @@ function isProductionHost(hostname) {
      apart; only one is ever visible at a time. */
   #playground-nudge,
   #next-step-nudge,
+  #vision-review-bar,
   #update-banner {
     position: fixed;
     bottom: 68px;
@@ -826,6 +827,7 @@ function isProductionHost(hostname) {
   }
   #playground-nudge.visible,
   #next-step-nudge.visible,
+  #vision-review-bar.visible,
   #update-banner.visible {
     opacity: 1;
     pointer-events: auto;
@@ -836,9 +838,35 @@ function isProductionHost(hostname) {
      dialog parts like everything else that asks one - only its body is the
      banner's tighter 12/14 rather than a modal's 20. */
   #playground-nudge .dialog-body,
-  #next-step-nudge .dialog-body {
+  #next-step-nudge .dialog-body,
+  #vision-review-bar .dialog-body {
     gap: 10px;
     padding: 12px 14px;
+  }
+  /* The walk-through bar's caption names the intention: branch dot, label, and
+     the place in the walk. Four answers on a phone wrap onto a second row. */
+  #vision-review-bar .dialog-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  #vision-review-bar .dialog-actions { flex-wrap: wrap; }
+  .vision-review-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .vision-review-position {
+    flex-shrink: 0;
+    font-size: var(--font-md);
+    font-weight: 400;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .vision-review-hint {
+    font-size: var(--font-md);
+    color: var(--text-dim);
   }
 
   /* The update hint is one sentence and two controls, so it lays out as a row
@@ -5023,6 +5051,23 @@ function isProductionHost(hostname) {
   </div>
 </div>
 
+<!-- The vision walk-through: one intention at a time, in the banner slot. Built
+     as the next-step nudge is; its buttons depend on the case (showReviewStep).
+     Paused by the X, Esc or leaving the Vision; it never opens by itself. -->
+<div id="vision-review-bar" class="dialog-shell" role="status" aria-live="polite">
+  <div class="dialog-header">
+    <div class="dialog-title" id="vision-review-title"></div>
+    <button type="button" class="icon-btn" id="vision-review-close"
+      data-i18n-title="review.pause" title="Pause the review" data-i18n-aria="review.pause" aria-label="Pause the review">
+      <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
+    </button>
+  </div>
+  <div class="dialog-body">
+    <div class="vision-review-hint" id="vision-review-hint" hidden></div>
+    <div class="dialog-actions" id="vision-review-actions"></div>
+  </div>
+</div>
+
 <div id="playground-nudge" class="dialog-shell" role="status" aria-live="polite">
   <div class="dialog-header">
     <div class="dialog-title" data-i18n="onboarding.nudgeCaption">Done exploring?</div>
@@ -5079,6 +5124,8 @@ Or remove them later in Settings → Help.</div>
   <div class="ctx-item" id="ctx-clear-day-filter"><svg class="icon" aria-hidden="true"><use href="#icon-circle-dashed"/></svg> <span data-i18n="menu.clearDayFilter">Clear Day Filter</span></div>
   <div class="ctx-separator" id="ctx-sep-transfer"></div>
   <div class="ctx-item danger" id="ctx-clear-week"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg> <span data-i18n="menu.clearWeek">Clear the Week</span></div>
+  <div class="ctx-item" id="ctx-vision-review"><svg class="icon" aria-hidden="true"><use href="#icon-list-details"/></svg> <span id="ctx-vision-review-label" data-i18n="menu.visionReview">Review the vision</span></div>
+  <div class="ctx-item danger" id="ctx-vision-review-discard"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg> <span data-i18n="menu.visionReviewDiscard">Discard the review</span></div>
   <div class="ctx-item" id="ctx-done"><svg class="icon" aria-hidden="true"><use href="#icon-circle-check"/></svg> <span data-i18n="menu.done">Done</span></div>
   <div class="ctx-item" id="ctx-undone"><svg class="icon" aria-hidden="true"><use href="#icon-circle-dashed-check"/></svg> <span data-i18n="menu.undone">Undone</span></div>
   <div class="ctx-item" id="ctx-dropped"><svg class="icon" aria-hidden="true"><use href="#icon-ban"/></svg> <span data-i18n="menu.dropped">Dropped</span></div>
@@ -6532,7 +6579,8 @@ function _maybeShowUpdateBanner() {
     pending:      _pendingReload,
     dismissed:    _updateBannerDismissed,
     nudgeVisible: !!(nudge && nudge.classList.contains('visible'))
-      || !!document.getElementById('next-step-nudge')?.classList.contains('visible'),
+      || !!document.getElementById('next-step-nudge')?.classList.contains('visible')
+      || !!document.getElementById('vision-review-bar')?.classList.contains('visible'),
     owedForMs:    _pendingReloadSince ? Date.now() - _pendingReloadSince : 0,
   });
   if (!show) return;
@@ -7233,7 +7281,7 @@ const VISION_HISTORY_KEY = 'vision-history';
 const REVIEW_DECISIONS = new Set(['keep', 'edit', 'letgo', 'achieved', 'extend', 'horizon']);
 
 function emptyVisionHistory() {
-  return { snapshots: [], lastReviewAt: null, current: null };
+  return { snapshots: [], lastReviewAt: null, current: null, discarded: [] };
 }
 
 // A string `Date` can read. Dates in this record are ISO strings and are only
@@ -7266,6 +7314,15 @@ function _isKeepableSnapshot(s) {
     && isIsoDateString(s.at) && Array.isArray(s.vision);
 }
 
+// The ids of walk-throughs thrown away: a discard writes `current: null` and
+// moves nothing else, so without this a device still holding the walk would
+// bring it back on the next merge. Sorted and unique, so the union is the same
+// whichever side is local.
+function _repairDiscarded(d) {
+  const ids = (Array.isArray(d) ? d : []).filter(x => typeof x === 'string' && x !== '');
+  return [...new Set(ids)].sort();
+}
+
 function _repairReviewCurrent(c) {
   if (!_isPlainObject(c)) return null;
   if (typeof c.id !== 'string' || c.id === '') return null;
@@ -7296,6 +7353,8 @@ function validateAndRepairVisionHistory(raw) {
   }
   out.lastReviewAt = isIsoDateString(raw.lastReviewAt) ? raw.lastReviewAt : null;
   out.current = _repairReviewCurrent(raw.current);
+  out.discarded = _repairDiscarded(raw.discarded);
+  if (out.current && out.discarded.includes(out.current.id)) out.current = null;
   if (Number.isFinite(raw.savedAt)) out.savedAt = raw.savedAt;
   return out;
 }
@@ -7308,23 +7367,26 @@ function _laterIso(a, b) {
   return d > 0 || (d === 0 && b < a) ? b : a;
 }
 
+// The earlier of two ISO dates; equal instants take the smaller string, so the
+// result does not depend on which side is local.
+function _earlierIso(a, b) {
+  const d = Date.parse(b) - Date.parse(a);
+  return d < 0 || (d === 0 && b < a) ? b : a;
+}
+
 // Same id on both sides: the walk-through continued on two devices. Decisions
 // are united; where both decided the same intention the side that touched its
-// walk-through last wins, and a tie goes to the smaller word so the result does
-// not depend on which side is "local". The earlier start is kept.
+// walk-through last wins, and a tie goes to the smaller whole record so the
+// result does not depend on which side is "local". The earlier start is kept.
 function _mergeSameReview(l, r) {
   const tie = l.updatedAt === r.updatedAt;
   const hi = tie ? (JSON.stringify(l) <= JSON.stringify(r) ? l : r) : (l.updatedAt > r.updatedAt ? l : r);
   const lo = hi === l ? r : l;
   const decisions = { ...lo.decisions };
-  for (const [id, word] of Object.entries(hi.decisions)) {
-    const other = Object.hasOwn(lo.decisions, id) ? lo.decisions[id] : undefined;
-    decisions[id] = tie && other !== undefined && other < word ? other : word;
-  }
+  for (const [id, word] of Object.entries(hi.decisions)) decisions[id] = word;
   return {
     ...lo, ...hi,
-    startedAt: Date.parse(l.startedAt) <= Date.parse(r.startedAt) ? l.startedAt : r.startedAt,
-    updatedAt: Math.max(l.updatedAt, r.updatedAt),
+    startedAt: _earlierIso(l.startedAt, r.startedAt),
     decisions,
   };
 }
@@ -7371,7 +7433,9 @@ function mergeVisionHistory(local, remote) {
   }
   out.snapshots = snapshots;
   out.lastReviewAt = _laterIso(l.lastReviewAt, r.lastReviewAt);
+  out.discarded = _repairDiscarded([...l.discarded, ...r.discarded]);
   out.current = _mergeReviewCurrent(l.current, r.current, l.lastReviewAt, r.lastReviewAt);
+  if (out.current && out.discarded.includes(out.current.id)) out.current = null;
   return out;
 }
 
@@ -7400,6 +7464,11 @@ function visionHistoryContentHash(data) {
 // the record itself afterwards, so a reader can tell "not loaded yet" from "no
 // reviews yet". Kept current by saveVisionHistory and by every merge.
 let visionHistory = null;
+// The newest history a caller has put in memory ahead of its write. A decision
+// is applied to the copy at once, so the next one (a fast click, the agent
+// confirming several in a row) reads it; an older write landing afterwards must
+// not put the older record back.
+let _visionHistoryAhead = null;
 function visionHistoryReady() { return visionHistory !== null; }
 
 // A failed read leaves the copy null and answers null: an empty record put in
@@ -7426,7 +7495,10 @@ async function loadVisionHistory() {
 let visionHistoryGen = 0;
 function forgetVisionHistory() {
   visionHistory = null;
+  _visionHistoryAhead = null;
   visionHistoryGen++;
+  // A wipe (here or in a peer tab) takes the walk with it: the bar goes too.
+  if (_reviewBarOn) { hideReviewBar(); clearReviewFocus(); }
   if (visionHistorySyncDebounceTimer) {
     clearTimeout(visionHistorySyncDebounceTimer);
     visionHistorySyncDebounceTimer = null;
@@ -7439,14 +7511,37 @@ function forgetVisionHistory() {
 // the record's own lock so a save and a merge never interleave their writes.
 function saveVisionHistory(data) {
   return withWeekLock(VISION_HISTORY_KEY, async () => {
-    const persisted = { ...data, savedAt: Date.now() };
+    // A merge or a peer tab may have put something on disk since `data` was
+    // cloned: the write keeps it, so an append-only snapshot is never dropped
+    // by a decision's save. `current` is the writer's own word (a discard or a
+    // finish must stay one), except that the same review also done elsewhere
+    // is united.
+    let persisted = { ...data, savedAt: Date.now() };
+    try {
+      const stored = validateAndRepairVisionHistory(await loadValueIDB(VISION_HISTORY_KEY));
+      const merged = mergeVisionHistory(data, stored);
+      merged.current = data.current && stored.current && data.current.id === stored.current.id
+        ? _mergeSameReview(data.current, stored.current) : data.current;
+      if (visionHistoryContentHash(merged) !== visionHistoryContentHash(data)) {
+        persisted = { ...merged, savedAt: persisted.savedAt };
+      }
+    } catch (e) {
+      console.warn('[zenit-week] Failed to read vision history before a save:', e);
+    }
     try {
       await saveValueIDB(VISION_HISTORY_KEY, persisted);
     } catch (e) {
       console.warn('[zenit-week] Failed to save vision history to IndexedDB:', e);
+      if (_visionHistoryAhead === data) _visionHistoryAhead = null;
       return false;
     }
-    visionHistory = persisted;
+    // A caller that put a newer record in memory ahead of its write keeps it as
+    // the copy; this (older) write must not bring the older record back.
+    if (_visionHistoryAhead && _visionHistoryAhead !== data) { /* a newer one waits */ }
+    else {
+      visionHistory = persisted;
+      if (_visionHistoryAhead === data) _visionHistoryAhead = null;
+    }
     _announceVisionHistory(persisted);
     scheduleVisionHistorySync();
     return true;
@@ -7477,6 +7572,11 @@ function mergeRemoteVisionHistory(remoteRaw) {
     }
     const mem = visionHistory || stored;
     const local = mem === stored ? stored : mergeVisionHistory(mem, stored);
+    // Every writer here merges the disk before it writes, so with no write of
+    // this tab in flight the disk's `current` is the latest word on the device:
+    // the copy in memory is older, and a discard (current gone) cannot be
+    // expressed by the merge rule, so it would bring the walk back.
+    if (!_visionHistoryAhead && mem !== stored) local.current = stored.current;
     const merged = mergeVisionHistory(local, remote);
     const mergedHash = visionHistoryContentHash(merged);
     const diskChanged = mergedHash !== visionHistoryContentHash(stored);
@@ -7499,7 +7599,10 @@ function mergeRemoteVisionHistory(remoteRaw) {
     // The merge holds something the remote lacks: Drive must learn it.
     if (mergedHash !== visionHistoryContentHash(remote)) scheduleVisionHistorySync();
     if (diskChanged) tabChannel.postMessage({ type: 'week-saved', wk: VISION_HISTORY_KEY, sig: String(mergedHash), origin: TAB_ID });
-    if (diskChanged || memChanged) bridgeNotifyVisionHistorySaved(merged);
+    if (diskChanged || memChanged) {
+      bridgeNotifyVisionHistorySaved(merged);
+      syncReviewBarToHistory();
+    }
     return { outcome: diskChanged || memChanged ? 'merged' : 'unchanged', merged };
   });
 }
@@ -8026,6 +8129,8 @@ function isWeekInMemory(wk) {
 // here; call sites that save a week by its key are about that week and stay
 // with saveWeek.
 function saveMapRecord() {
+  // Every map edit passes here: the walk-through's bar re-reads first.
+  if (mapRecord.kind === 'vision') refreshReviewBar();
   return mapRecord.kind === 'vision' ? saveVision(weekData) : saveWeek(currentWeekKey, weekData);
 }
 
@@ -8141,6 +8246,9 @@ function openVisionIntoView(record) {
 // Drive merge or a peer tab may have written it while the Vision was open.
 function reopenWeekIntoView(week) {
   hidePlaygroundNudgeOnSwap();
+  // Leaving the Vision pauses a walk-through; its state stays, the bar goes.
+  pauseVisionReview();
+  _reviewFocusSet = false;
   focusedBranchId = null;
   weekData = week;
   mapRecord = { kind: 'week' };
@@ -8976,6 +9084,7 @@ async function _applyVisionSnapshot(raw) {
   if (isVisionInView()) {
     refreshOpenComment();
     render();
+    refreshReviewBar();
   }
 }
 let _nextWeekRawCache = null;
@@ -10801,6 +10910,8 @@ let visionSyncedHash = null;
 let lastSeenRemoteVisionHash = null; // Drive appProperty contentHash the poll last reconciled for the vision
 let visionHistorySyncDebounceTimer = null;
 let visionHistorySyncedHash = null;
+// True once a pull of the history file answered (anything but 'error') in this sign-in: an append-only record is never pushed ahead of it.
+let visionHistoryPulled = false;
 let lastSeenRemoteVisionHistoryHash = null; // Drive appProperty contentHash the poll last reconciled for the review history
 let lastSeenRemoteColorsHash = null; // Drive appProperty contentHash the poll last reconciled for colors (may be a legacy raw-JSON hash; same decoupling as lastSeenRemoteHash for weeks)
 let tokenRenewalTimer = null;
@@ -11598,6 +11709,7 @@ function _forgetDriveAccountCaches() {
   lastSeenRemoteVisionHash = null;
   visionHistorySyncedHash = null;
   lastSeenRemoteVisionHistoryHash = null;
+  visionHistoryPulled = false;
   clearDriveFileIds();
   lastSyncedHash.clear();
   lastSeenRemoteHash.clear();
@@ -12832,6 +12944,7 @@ async function forcePushAllToDrive() {
   lastSeenRemoteVisionHash = null;
   visionHistorySyncedHash = null;
   lastSeenRemoteVisionHistoryHash = null;
+  visionHistoryPulled = false;
 
   setSyncStatus('syncing', 'sync.msg.uploadingImport');
 
@@ -13313,8 +13426,16 @@ async function syncVisionFromDrive() {
 // (`zenit-week-vision-history.json`); the rest is its own because the merge is.
 async function syncVisionHistoryToDrive() {
   if (!googleAccessToken) return;
-  const stored = await loadValueIDB(VISION_HISTORY_KEY);
+  let stored = await loadValueIDB(VISION_HISTORY_KEY);
   if (!stored) return;
+  // Snapshots are append-only and the upload replaces the file: it never runs
+  // ahead of a pull that worked, or a snapshot only Drive holds would be lost.
+  // The pull merges into the record, so it is read again after.
+  if (!visionHistoryPulled) {
+    if (await syncVisionHistoryFromDrive() === 'error') return;
+    stored = await loadValueIDB(VISION_HISTORY_KEY);
+    if (!stored) return;
+  }
   const json = JSON.stringify(stored);
   const hash = visionHistoryContentHash(stored);
   if (visionHistorySyncedHash === hash) return;
@@ -13329,21 +13450,25 @@ async function syncVisionHistoryToDrive() {
 // 'merged' or 'error'; failures are logged here and never thrown.
 async function syncVisionHistoryFromDrive() {
   if (!googleAccessToken) return 'error';
+  // "A pull worked" is a fact about the latest pull, not about the session: a
+  // pull that fails after an earlier success puts the push back behind a pull.
+  visionHistoryPulled = false;
   try {
     const fileId = await getDriveFileId(VISION_HISTORY_KEY);
     const resp = await authFetch(
       `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`
     );
     if (resp.status === 401) return 'error';
-    if (resp.status === 404) { forgetDriveFileId(VISION_HISTORY_KEY); return 'absent'; }
+    if (resp.status === 404) { forgetDriveFileId(VISION_HISTORY_KEY); visionHistoryPulled = true; return 'absent'; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const remoteJson = await resp.text();
-    if (!remoteJson.trim()) return 'absent';
+    if (!remoteJson.trim()) { visionHistoryPulled = true; return 'absent'; }
 
     const rawRemote = JSON.parse(remoteJson);
     const remoteHash = visionHistoryContentHash(rawRemote);
     const { outcome, merged } = await mergeRemoteVisionHistory(rawRemote);
     if (outcome === 'error') return outcome;
+    visionHistoryPulled = true;
     // Same bookkeeping as the vision: a merge that added nothing the file lacks
     // is synced; one that taught us something leaves the hash for the next
     // upload to carry back.
@@ -13671,6 +13796,7 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   lastSeenRemoteVisionHash = null;
   visionHistorySyncedHash = null;
   lastSeenRemoteVisionHistoryHash = null;
+  visionHistoryPulled = false;
   _remoteOriginIds.clear();
   // The undo stack describes data that no longer exists; replaying it would
   // write the discarded content straight back.
@@ -14234,6 +14360,30 @@ const TRANSLATIONS = {
     'menu.achieved':              'Achieved',
     'toast.achieved':             'Achieved',
     'toast.horizonExtended':      '{label}: horizon extended',
+    'menu.visionReview':          'Review the vision',
+    'menu.visionReviewContinue':  'Continue the review',
+    'menu.visionReviewDiscard':   'Discard the review',
+    'review.pause':               'Pause the review',
+    'review.position':            '{n} / {total}',
+    'review.edit':                'Edit',
+    'review.keep':                'Keep',
+    'review.extend':              'Extend',
+    'review.hint.due3m':          'The 3 months have passed.',
+    'review.hint.due12m':         'The year has passed.',
+    'review.hint.legacy':         'Marked "This year". Which horizon now?',
+    'review.hint.starving':       'Nothing finished for it in 4 weeks.',
+    'review.discard.title':       'Discard the review?',
+    'review.discard.body':        'The decisions made so far are forgotten. Changes already made to the vision stay.',
+    'review.discard.ok':          'Discard',
+    'review.done.title':          'Review finished',
+    'review.done.ok':             'Done',
+    'review.done.kept':           'Kept: {n}',
+    'review.done.edited':         'Edited: {n}',
+    'review.done.letGo':          'Let go: {n}',
+    'review.done.achieved':       'Achieved: {n}',
+    'review.done.extended':       'Extended: {n}',
+    'review.done.horizons':       'Horizon set: {n}',
+    'review.done.achievedSince':  'Goals achieved since the last review:',
     'vision.achievedOn':          'Achieved {date}',
     'vision.serving.thisWeek':    '{n} done · this week',
     'vision.serving.lastWeek':    '{n} done · last week',
@@ -14837,6 +14987,30 @@ const TRANSLATIONS = {
     'menu.achieved':              'Dosaženo',
     'toast.achieved':             'Dosaženo',
     'toast.horizonExtended':      '{label}: horizont prodloužen',
+    'menu.visionReview':          'Projít vizi',
+    'menu.visionReviewContinue':  'Pokračovat v průchodu',
+    'menu.visionReviewDiscard':   'Zahodit průchod',
+    'review.pause':               'Pozastavit průchod',
+    'review.position':            '{n} / {total}',
+    'review.edit':                'Upravit',
+    'review.keep':                'Ponechat',
+    'review.extend':              'Prodloužit',
+    'review.hint.due3m':          'Ty 3 měsíce uplynuly.',
+    'review.hint.due12m':         'Ten rok uplynul.',
+    'review.hint.legacy':         'Označeno "Letos". Jaký horizont teď?',
+    'review.hint.starving':       'Za poslední 4 týdny se pro to nic nedokončilo.',
+    'review.discard.title':       'Zahodit průchod?',
+    'review.discard.body':        'Dosavadní rozhodnutí se zapomenou. Změny, které už ve vizi proběhly, zůstanou.',
+    'review.discard.ok':          'Zahodit',
+    'review.done.title':          'Průchod dokončen',
+    'review.done.ok':             'Hotovo',
+    'review.done.kept':           'Ponecháno: {n}',
+    'review.done.edited':         'Upraveno: {n}',
+    'review.done.letGo':          'Necháno být: {n}',
+    'review.done.achieved':       'Dosaženo: {n}',
+    'review.done.extended':       'Prodlouženo: {n}',
+    'review.done.horizons':       'Nastaven horizont: {n}',
+    'review.done.achievedSince':  'Cíle dosažené od posledního průchodu:',
     'vision.achievedOn':          'Dosaženo {date}',
     'vision.serving.thisWeek':    '{n} hotovo · tento týden',
     'vision.serving.lastWeek':    '{n} hotovo · minulý týden',
@@ -15274,6 +15448,7 @@ function setLanguage(lang) {
   if (currentView === 'agenda') renderAgenda();
   renderIfVisible();
   saveBranchColors(); // propagate lang change to Drive via colors file
+  if (_reviewBarOn && _reviewStepId && findNode(_reviewStepId)) drawReviewStep(findNode(_reviewStepId));
 }
 
 // The week's name and its date range, kept apart so the week picker can render
@@ -20580,6 +20755,7 @@ function commitEdit(followUp = 'auto') {
   if (!editState) return;
   const { nodeId, isNew, originalLabel, daysShown } = editState;
   editState = null;
+  reviewEditEnded(nodeId);
 
   if (!label) {
     // Empty label → treat as cancel
@@ -20639,6 +20815,7 @@ function cancelEdit() {
   if (!editState) return;
   const { nodeId, isNew, originalLabel } = editState;
   editState = null;
+  reviewEditEnded(nodeId);
   _cleanupCancel(nodeId, isNew, originalLabel);
 }
 
@@ -23185,6 +23362,10 @@ const ESC_DISMISSALS = [
   // map instead. The gate is also what makes the walk read as last-in-first-out
   // without a stack: a view switch always outranks the map state beneath it.
   // A focus is the more transient state, so it clears before the focus ring.
+  // The walk-through pauses before the focus it set clears: the first press
+  // takes the bar away, the second the focus.
+  { isOpen: () => _reviewBarOn && isVisionInView(),
+    dismiss: () => { pauseVisionReview(); } },
   { isOpen: () => isVisionInView() && focusedBranchId !== null,
     dismiss: () => { clearBranchFocus(); } },
   { isOpen: () => isMapView() && kbFocusId !== null,
@@ -23364,6 +23545,22 @@ function _windowKeydownHandler(e) {
     e.preventDefault();
     redo();
     return;
+  }
+
+  // The walk-through's committing button answers Enter when nothing else owns
+  // the key: not while typing, over a dialog, menu or the comment editor, or on
+  // a button that takes the press itself. A hovered node does not own it: each
+  // step puts a node under a resting pointer, and Edit is the way to rename.
+  if (e.key === 'Enter' && _reviewBarOn && currentView === 'vision'
+      && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+      && !isTypingTarget(e.target) && !/^(BUTTON|A|SELECT)$/.test(e.target?.tagName || '')
+      && !(window.isAppConfirmOpen && window.isAppConfirmOpen()) && !ctxMenu.classList.contains('visible') && !isHelpOpen()
+      && !isCommentDialogOpen() && !isVisionLinkPickerOpen() && !isDayFilterMenuOpen()
+      && colorPickerBranch === null && !_coachmarkVisible) {
+    if (commitVisionReviewStep()) {
+      e.preventDefault();
+      return;
+    }
   }
 
   if (currentView === 'agenda') {
@@ -24232,9 +24429,20 @@ function showContextMenu(x, y, nodeId) {
   _relabelOutcomeItems();
   if (isVisionInView()) {
     ctxMenu.querySelectorAll('.ctx-item, .ctx-separator').forEach(el => { el.style.display = 'none'; });
-    // The centre has nothing of its own on the Vision in v1.
-    if (isCenter || !node) { contextTarget = null; return; }
     const show = (...ids) => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = ''; });
+    // The centre's one offer on the Vision is the walk-through: start or continue
+    // it, and throw a paused one away. With neither there is no menu at all.
+    if (isCenter || !node) {
+      const review = visionReviewMenuState();
+      if (!review.start && !review.discard) { contextTarget = null; return; }
+      if (review.start) {
+        show('ctx-vision-review');
+        document.getElementById('ctx-vision-review-label').textContent = t(review.resume ? 'menu.visionReviewContinue' : 'menu.visionReview');
+      }
+      if (review.discard) show('ctx-vision-review-discard');
+      positionContextMenu(x, y);
+      return;
+    }
     show('ctx-rename');
     if (canAddChildAt(contextTarget)) show('ctx-add-child');
     if ((node.children || []).length) show(isCollapsedInView(node) ? 'ctx-expand' : 'ctx-collapse');
@@ -24259,6 +24467,8 @@ function showContextMenu(x, y, nodeId) {
     return;
   }
   document.getElementById('ctx-sep-horizon').style.display = 'none';
+  document.getElementById('ctx-vision-review').style.display = 'none';
+  document.getElementById('ctx-vision-review-discard').style.display = 'none';
   document.getElementById('ctx-achieved').style.display = 'none';
   document.getElementById('ctx-add-to-week').style.display = 'none';
   ['ctx-collapse', 'ctx-expand', 'ctx-focus'].forEach(id => { document.getElementById(id).style.display = 'none'; });
@@ -25464,6 +25674,20 @@ document.getElementById('ctx-collapse').addEventListener('click', () => {
 document.getElementById('ctx-expand').addEventListener('click', () => {
   if (contextTarget) expandInView(contextTarget);
   hideContextMenu();
+});
+document.getElementById('ctx-vision-review').addEventListener('click', () => {
+  hideContextMenu();
+  startVisionReview();
+});
+document.getElementById('ctx-vision-review-discard').addEventListener('click', () => {
+  hideContextMenu();
+  showAppConfirm({
+    title: t('review.discard.title'),
+    body: t('review.discard.body'),
+    okLabel: t('review.discard.ok'),
+    danger: true,
+    onConfirm: () => { discardVisionReview(); },
+  });
 });
 document.getElementById('ctx-focus').addEventListener('click', () => {
   if (contextTarget) focusBranch(contextTarget);
@@ -30916,7 +31140,7 @@ window.addEventListener('pagehide', _flushOnTeardown);
     id = null, title, body, highlight = null,
     okLabel = 'OK', danger = false, onConfirm,
     secondaryLabel = null, secondaryDanger = false, onSecondary = null,
-    cancelLabel = null, onCancel = null,
+    cancelLabel = null, onCancel = null, hideCancel = false,
   }) {
     titleEl.textContent  = title;
     bodyEl.textContent   = body;
@@ -30926,6 +31150,8 @@ window.addEventListener('pagehide', _flushOnTeardown);
     okBtn.textContent    = okLabel;
     okBtn.classList.toggle('danger', danger);
     cancelBtn.textContent = cancelLabel || t('app-confirm.cancel');
+    // A dialog that only informs has one answer; its X still dismisses.
+    cancelBtn.hidden = !!hideCancel;
     _onConfirm = onConfirm;
     _onCancel  = onCancel;
 
@@ -34191,7 +34417,8 @@ function shouldShowPlaygroundNudge() {
   return !(vision ? _visionNudgeDone : _playgroundNudgeDone)
       && !(vision ? _visionNudgeShown : _playgroundNudgeShown)
       && hasDemoActivityNodes()
-      && playgroundUserNodeCount() >= PLAYGROUND_NUDGE_THRESHOLD;
+      && playgroundUserNodeCount() >= PLAYGROUND_NUDGE_THRESHOLD
+      && !_reviewBarOn; // the walk-through's bar holds the slot
 }
 
 // The record the visible nudge was raised for: its answer belongs to that
@@ -34238,6 +34465,8 @@ function showNextStepNudge(id) {
   const banner = document.getElementById('next-step-nudge');
   const node = findNode(id);
   if (!banner || !node || !isVisionInView()) return;
+  // A walk-through is on the bar in this slot, and moves on by itself.
+  if (_reviewBarOn) return;
   // The slot is taken by a question already being answered: stay quiet.
   if (document.getElementById('playground-nudge')?.classList.contains('visible')) return;
   _nextStepTarget = id;
@@ -34267,6 +34496,411 @@ function acceptNextStepNudge() {
 document.getElementById('next-step-nudge-add').addEventListener('click', acceptNextStepNudge);
 document.getElementById('next-step-nudge-skip').addEventListener('click', hideNextStepNudge);
 document.getElementById('next-step-nudge-close').addEventListener('click', hideNextStepNudge);
+
+// ─── Vision review: the walk-through ──────────────────────────────────────────
+// Once a quarter the user goes through the vision intention by intention. The
+// state lives only in `visionHistory.current` (never in an undo snapshot, never
+// view state: a reload or a week keeps it); the bar is its face, and it never
+// opens by itself - the center node's menu is the way in. Spec:
+// docs/specs/vision-review.md, 3.2 to 3.4 and 4.
+
+// Whether the bar is up. Pausing hides it and leaves `current` alone.
+let _reviewBarOn = false;
+// The intention the bar is on, and the one whose inline rename is being waited on.
+let _reviewStepId = null;
+let _reviewCommitAnswer = null;
+let _reviewEditId = null;
+// Whether the focus on screen was put there by a step (so a review finished or
+// discarded elsewhere takes it away again, and nothing else's focus is touched).
+let _reviewFocusSet = false;
+// The intentions this walk covers, taken when it starts or resumes: one added
+// during the walk is not walked. The record stores only the decisions, so this
+// is rebuilt from the vision as it stands when a walk is resumed.
+let _reviewWalkIds = null;
+let _reviewWalkFor = null;
+
+// The ids a walk would ask about, depth first: branch by branch in the order the
+// branches are drawn, parents before children. A let-go or achieved intention is
+// not asked about itself, but its open children still are (a let-go cascades, so
+// in practice they are let go too).
+function visionReviewOrder(record) {
+  const nodes = record && Array.isArray(record.nodes) ? record.nodes : [];
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const center = nodes.find(n => n.type === 'center');
+  const branches = center && (center.children || []).length
+    ? center.children.map(id => byId.get(id)).filter(n => n && n.type === 'branch')
+    : nodes.filter(n => n.type === 'branch');
+  const out = [];
+  const seen = new Set();
+  const walk = (node) => {
+    if (!node || node.type !== 'activity' || seen.has(node.id)) return;
+    seen.add(node.id);
+    if (!node.dropped && node.achieved !== true && !node._editing) out.push(node.id);
+    for (const cid of node.children || []) walk(byId.get(cid));
+  };
+  for (const b of branches) for (const cid of b.children || []) walk(byId.get(cid));
+  return out;
+}
+
+// The vision whatever is in view: the live record on the Vision, else the cached
+// one (a decision can arrive from the agent while a week is on screen).
+function visionReviewRecord() {
+  if (isVisionInView()) return weekData;
+  const lookup = visionLookup();
+  return lookup ? { nodes: [...lookup.values()] } : null;
+}
+
+// The order minus what already holds a decision, and minus what the walk did not
+// start with.
+function visionReviewPending(record = visionReviewRecord()) {
+  const cur = visionHistory && visionHistory.current;
+  const decided = cur ? cur.decisions : {};
+  const walk = cur && _reviewWalkFor === cur.id ? _reviewWalkIds : null;
+  return visionReviewOrder(record).filter(id => !Object.hasOwn(decided, id) && (!walk || walk.has(id)));
+}
+
+function visionReviewActive() {
+  return !!(visionHistory && visionHistory.current);
+}
+
+// The decision counts the closing dialog and the snapshot carry.
+function visionReviewCounts(decisions) {
+  const n = { kept: 0, edited: 0, letGo: 0, achieved: 0, extended: 0, horizons: 0 };
+  const key = { keep: 'kept', edit: 'edited', letgo: 'letGo', achieved: 'achieved', extend: 'extended', horizon: 'horizons' };
+  for (const word of Object.values(decisions || {})) if (key[word]) n[key[word]]++;
+  return n;
+}
+
+// Part C. The vision as it stands, readable back by the renderer later: the nodes
+// after the validator with their positions, without stamps or tombstones, and the
+// palette of each branch. Appended to `into` (the working copy of the history)
+// when one is given; the caller saves. Nothing ever edits or removes one.
+function takeVisionSnapshot(kind, counts, into) {
+  const record = visionReviewRecord();
+  const clone = { nodes: (record ? record.nodes : []).filter(n => !n._editing) };
+  const nodes = validateAndRepairVision(JSON.parse(JSON.stringify(clone))).nodes.map(n => {
+    delete n._ts;
+    delete n._posTs;
+    return n;
+  });
+  const colors = {};
+  for (const n of nodes) {
+    if (n.type === 'branch' && BRANCH_COLORS[n.id]) colors[n.id] = JSON.parse(JSON.stringify(BRANCH_COLORS[n.id]));
+  }
+  const snapshot = {
+    id: genId(),
+    at: new Date().toISOString(),
+    kind,
+    vision: nodes,
+    colors,
+    counts: kind === 'review' && counts ? { ...counts } : {},
+    extra: {},
+  };
+  if (into) into.snapshots.push(snapshot);
+  return snapshot;
+}
+
+function putVisionHistory(next) {
+  visionHistory = next;
+  _visionHistoryAhead = next;
+  return saveVisionHistory(next);
+}
+
+// Starts the walk, or resumes a paused one. Vision in view and history loaded
+// only. The vision as it stood before the very first walk is kept first.
+function startVisionReview() {
+  if (!isVisionInView() || !visionHistoryReady()) return false;
+  const order = visionReviewOrder(weekData);
+  if (!order.length) return false;
+  if (!visionHistory.current) {
+    const next = structuredClone(visionHistory);
+    if (!next.snapshots.length) takeVisionSnapshot('before-first-review', null, next);
+    next.current = { id: genId(), startedAt: new Date().toISOString(), updatedAt: Date.now(), decisions: {} };
+    putVisionHistory(next);
+  }
+  // Rebuilt only for a walk this page has not seen (a resume after a reload);
+  // one paused in this session keeps its set, so an intention added since stays unasked.
+  if (_reviewWalkFor !== visionHistory.current.id || !_reviewWalkIds) {
+    _reviewWalkFor = visionHistory.current.id;
+    _reviewWalkIds = new Set(order);
+  }
+  _reviewBarOn = true;
+  advanceVisionReview();
+  return true;
+}
+
+// The one place a decision is stored. The answers that write to the vision call
+// their existing write first (each its own undo step and toast); the walk only
+// records what was decided. It then moves on, or finishes when nothing is left.
+function recordReviewDecision(id, decision) {
+  const cur = visionHistory && visionHistory.current;
+  if (!cur || !REVIEW_DECISIONS.has(decision)) return false;
+  if (!isValidNodeId(id)) return false;
+  const next = structuredClone(visionHistory);
+  next.current.decisions[id] = decision;
+  next.current.updatedAt = Math.max(Date.now(), cur.updatedAt + 1);
+  putVisionHistory(next);
+  if (_reviewEditId === id) _reviewEditId = null;
+  advanceVisionReview();
+  return true;
+}
+
+// Shows the next pending intention, or finishes. Only a bar that is up moves;
+// a decision that arrives while the walk is paused still finishes it.
+function advanceVisionReview() {
+  if (!visionReviewActive()) { hideReviewBar(); return; }
+  if (!visionReviewPending().length) { finishVisionReview(); return; }
+  if (!_reviewBarOn) return;
+  showReviewStep();
+}
+
+function hideReviewBar() {
+  _reviewBarOn = false;
+  _reviewStepId = null;
+  _reviewCommitAnswer = null;
+  document.getElementById('vision-review-bar')?.classList.remove('visible');
+}
+
+// X, Esc, leaving the Vision: the bar goes, `current` stays.
+function pauseVisionReview() {
+  _reviewEditId = null;
+  if (!_reviewBarOn) return false;
+  hideReviewBar();
+  return true;
+}
+
+// The bar's kind of question for one intention (spec 3.3).
+function reviewStepCase(node) {
+  if (node.horizon === LEGACY_HORIZON) return 'legacy';
+  if (isHorizonDue(node)) return 'due';
+  return 'ordinary';
+}
+
+function reviewStepHint(node, kind) {
+  if (kind === 'legacy') return t('review.hint.legacy');
+  if (kind === 'due') return t(node.horizon === '12m' ? 'review.hint.due12m' : 'review.hint.due3m');
+  const entry = visionServing()?.byId.get(node.id);
+  return entry && entry.starving ? t('review.hint.starving') : '';
+}
+
+// The intention under review was deleted on the map while the bar was up: no
+// decision is stored for a node that is not there, and the walk moves on.
+function reviewStepGone(id) {
+  if (findNode(id)) return false;
+  advanceVisionReview();
+  return true;
+}
+
+// Called on every vision save: the map stays usable under the bar, so the
+// bar re-reads when its intention vanished (a delete, an undo of an add).
+function refreshReviewBar() {
+  if (!_reviewBarOn || !_reviewStepId || !visionReviewActive()) return;
+  if (!findNode(_reviewStepId)) { advanceVisionReview(); return; }
+  // An undo can change the count or the first pending intention under the bar.
+  // The step itself moves only through an answer (which saves first, then stores
+  // its decision and advances), so only the text is redrawn here.
+  drawReviewStep(findNode(_reviewStepId));
+}
+
+// Each answer: the existing write first, then the one function that records it.
+const REVIEW_ANSWERS = {
+  keep:    (id) => { if (!reviewStepGone(id)) recordReviewDecision(id, 'keep'); },
+  letgo:   (id) => { setStatus(id, 'dropped'); if (findNode(id)?.dropped) recordReviewDecision(id, 'letgo'); },
+  achieved:(id) => { setStatus(id, 'achieved'); if (findNode(id)?.achieved) recordReviewDecision(id, 'achieved'); },
+  extend:  (id) => { if (extendHorizon(id)) recordReviewDecision(id, 'extend'); },
+  edit:    (id) => { if (reviewStepGone(id)) return; _reviewEditId = id; startRenameNode(id); },
+  none:    (id) => { if (reviewStepGone(id)) return; setHorizon(id, null); recordReviewDecision(id, 'horizon'); },
+  within12m: (id) => { if (reviewStepGone(id)) return; setHorizon(id, '12m'); recordReviewDecision(id, 'horizon'); },
+  within3m:  (id) => { if (reviewStepGone(id)) return; setHorizon(id, '3m'); recordReviewDecision(id, 'horizon'); },
+};
+
+// Buttons left to right; the committing one is last unless the legacy case.
+function reviewStepButtons(kind) {
+  if (kind === 'due') return [['letgo', t('menu.letGo')], ['extend', t('review.extend')], ['achieved', t('menu.achieved'), true]];
+  if (kind === 'legacy') return [['none', t('menu.horizon.none')], ['within12m', t('menu.horizon.12m')], ['within3m', t('menu.horizon.3m'), true], ['letgo', t('menu.letGo')]];
+  return [['letgo', t('menu.letGo')], ['edit', t('review.edit')], ['keep', t('review.keep'), true]];
+}
+
+// Draws the bar for the first pending intention and brings the map to it.
+function showReviewStep() {
+  const bar = document.getElementById('vision-review-bar');
+  if (!bar || !isVisionInView() || !visionReviewActive()) { hideReviewBar(); return; }
+  // One banner slot: an offer already up (the next-step nudge, "Done exploring?")
+  // would cover the bar, so it goes unanswered, as on a record swap.
+  if (!bar.classList.contains('visible')) hidePlaygroundNudgeOnSwap();
+  const pending = visionReviewPending();
+  const node = pending.length ? findNode(pending[0]) : null;
+  if (!node) { hideReviewBar(); return; }
+  _reviewStepId = node.id;
+  drawReviewStep(node);
+  bar.classList.add('visible');
+  _reviewBarOn = true;
+  focusReviewStep(node);
+}
+
+// The bar's content for one intention; no map movement, so a redraw (an undo, a
+// language switch) does not pan the view.
+function drawReviewStep(node) {
+  const pending = visionReviewPending();
+  const decided = Object.keys(visionHistory.current.decisions).length;
+  const title = document.getElementById('vision-review-title');
+  const dot = document.createElement('div');
+  dot.className = 'daily-log-branch-dot';
+  dot.style.background = BRANCH_COLORS[node.branch]?.main || 'var(--text-dim)';
+  const label = document.createElement('span');
+  label.className = 'vision-review-label';
+  label.textContent = node.label || '';
+  const pos = document.createElement('span');
+  pos.className = 'vision-review-position';
+  pos.textContent = t('review.position', { n: decided + 1, total: decided + pending.length });
+  title.replaceChildren(dot, label, pos);
+
+  const kind = reviewStepCase(node);
+  const hintEl = document.getElementById('vision-review-hint');
+  const hint = reviewStepHint(node, kind);
+  hintEl.textContent = hint;
+  hintEl.hidden = !hint;
+
+  const buttons = reviewStepButtons(kind);
+  _reviewCommitAnswer = buttons.find(b => b[2])[0];
+  const actions = document.getElementById('vision-review-actions');
+  actions.replaceChildren(...buttons.map(([answer, text, commit]) => uiButton({
+    label: text,
+    variant: commit ? 'commit' : '',
+    onClick: () => { if (_reviewStepId === node.id) REVIEW_ANSWERS[answer](node.id); },
+  })));
+}
+
+// Enter: the committing button's answer, for the step the bar is on.
+function commitVisionReviewStep() {
+  if (!_reviewBarOn || !_reviewStepId || !_reviewCommitAnswer) return false;
+  REVIEW_ANSWERS[_reviewCommitAnswer](_reviewStepId);
+  return true;
+}
+
+// The step's stage: the branch focused with the existing focus, the node's
+// folded parents opened so it can be seen, the view on it and the node pulsed.
+function focusReviewStep(node) {
+  // Set even when the branch was already focused: the finish clears the focus
+  // either way (spec 3.4 row 4), so a focus the user set is not left behind.
+  if (node.branch && findNode(node.branch)) {
+    if (focusedBranchId !== node.branch) focusBranch(node.branch);
+    _reviewFocusSet = true;
+  }
+  for (let p = findNode(node.parent); p && p.type === 'activity'; p = findNode(p.parent)) {
+    if (p.collapsed) setCollapsed(p.id, false);
+  }
+  findInMindmap(node.id);
+}
+
+// The inline rename of the node under review ended, saved or cancelled: that is
+// the answer. Deferred a tick so the edit finishes its own work first.
+function reviewEditEnded(nodeId) {
+  if (_reviewEditId !== nodeId) return;
+  _reviewEditId = null;
+  Promise.resolve().then(() => {
+    if (visionReviewActive() && isVisionInView()) recordReviewDecision(nodeId, 'edit');
+  });
+}
+
+// The labels of goals achieved since the previous review (all of them when there
+// was none).
+function visionReviewAchievedSince(record, since) {
+  const floor = since ? Date.parse(since) : -Infinity;
+  const out = [];
+  for (const n of (record && record.nodes) || []) {
+    if (n.type !== 'activity' || n.achieved !== true || typeof n.achievedAt !== 'string') continue;
+    const at = Date.parse(n.achievedAt);
+    if (Number.isFinite(at) && at > floor) out.push(n.label || '');
+  }
+  return out;
+}
+
+function clearReviewFocus() {
+  if (_reviewFocusSet && isVisionInView()) clearBranchFocus();
+  _reviewFocusSet = false;
+}
+
+// Nothing pending: one snapshot, the review's date, `current` gone, one save.
+function finishVisionReview() {
+  const h = visionHistory;
+  const cur = h && h.current;
+  const record = visionReviewRecord();
+  if (!cur || !record) return false;
+  const counts = visionReviewCounts(cur.decisions);
+  const next = structuredClone(h);
+  const snapshot = takeVisionSnapshot('review', counts, next);
+  next.lastReviewAt = snapshot.at;
+  next.current = null;
+  const achievedLabels = visionReviewAchievedSince(record, h.lastReviewAt);
+  hideReviewBar();
+  clearReviewFocus();
+  _reviewWalkIds = null;
+  _reviewWalkFor = null;
+  putVisionHistory(next);
+  showReviewSummary(counts, achievedLabels);
+  return true;
+}
+
+// The closing dialog: what the walk did, and what was reached since the last one.
+function showReviewSummary(counts, achievedLabels) {
+  const lines = [
+    t('review.done.kept', { n: counts.kept }),
+    t('review.done.edited', { n: counts.edited }),
+    t('review.done.letGo', { n: counts.letGo }),
+    t('review.done.achieved', { n: counts.achieved }),
+  ];
+  if (counts.extended) lines.push(t('review.done.extended', { n: counts.extended }));
+  if (counts.horizons) lines.push(t('review.done.horizons', { n: counts.horizons }));
+  if (achievedLabels.length) {
+    lines.push('', t('review.done.achievedSince'), ...achievedLabels.map(l => '- ' + l));
+  }
+  showAppConfirm({
+    title: t('review.done.title'),
+    body: lines.join('\n'),
+    okLabel: t('review.done.ok'),
+    hideCancel: true,
+    onConfirm: () => {},
+  });
+}
+
+// Abandon: `current` goes, no snapshot, `lastReviewAt` as it was. Edits already
+// made to the vision stay.
+function discardVisionReview() {
+  if (!visionReviewActive()) return false;
+  const next = structuredClone(visionHistory);
+  next.discarded = _repairDiscarded([...next.discarded, next.current.id]);
+  next.current = null;
+  hideReviewBar();
+  clearReviewFocus();
+  _reviewEditId = null;
+  _reviewWalkIds = null;
+  _reviewWalkFor = null;
+  putVisionHistory(next);
+  return true;
+}
+
+// What the center node's menu offers on the Vision.
+function visionReviewMenuState() {
+  const ready = isVisionInView() && visionHistoryReady();
+  const open = ready && visionReviewOrder(weekData).length > 0;
+  return { start: open, resume: open && visionReviewActive(), discard: ready && visionReviewActive() };
+}
+
+// After a history merge (Drive, a peer tab) or a wipe: the bar follows the state.
+// A review finished or discarded elsewhere hides it; one advanced elsewhere moves
+// it. The closing dialog is only ever shown by the device that finished.
+function syncReviewBarToHistory() {
+  if (!_reviewBarOn) return;
+  if (!visionReviewActive() || !isVisionInView()) { hideReviewBar(); clearReviewFocus(); return; }
+  const cur = visionHistory.current;
+  if (_reviewWalkFor !== cur.id) { _reviewWalkFor = cur.id; _reviewWalkIds = new Set(visionReviewOrder(weekData)); }
+  const pending = visionReviewPending();
+  if (!pending.length) { hideReviewBar(); clearReviewFocus(); return; }
+  if (pending[0] !== _reviewStepId) showReviewStep();
+}
+
+document.getElementById('vision-review-close').addEventListener('click', pauseVisionReview);
 
 function maybePlaygroundNudge() {
   if (!shouldShowPlaygroundNudge()) return;
