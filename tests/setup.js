@@ -524,7 +524,6 @@ _state.setActiveDayFilter = function(v) { activeDayFilter = v; };
 _state.setHorizonFilter = function(v) { activeHorizonFilter = v; };
 _state.getHorizonFilter = function() { return activeHorizonFilter; };
 _state.getHorizonFilterOrder = function() { return HORIZON_FILTER_ORDER; };
-_state.getHorizonMenuValues = function() { return HORIZON_MENU_VALUES; };
 _state.getVisionWeekOnlyFields = function() { return VISION_WEEK_ONLY_FIELDS; };
 _state.setViewLevel = function(v) { currentViewLevel = v; pebblesExtraDepth = 0; };
 _state.closeViewLevels = function() { closeViewLevels(); };
@@ -636,7 +635,17 @@ _state.takeSnapshot = function() { return takeSnapshot(); };
 _state.realInitDriveSync = function(...a) { return _realInitDriveSync(...a); };
 _state.forgetDriveAccountCaches = function() { _forgetDriveAccountCaches(); };
 _state.setLastSeenRemoteVisionHistoryHash = function(v) { lastSeenRemoteVisionHistoryHash = v; };
-_state.getVisionHistoryGen = function() { return visionHistoryGen; };
+// Resolves when every save and merge queued on the history record's own lock has
+// landed, the saves a decision queues after it included: a test waits on the
+// real thing instead of a timer.
+_state.settleVisionHistory = async function() {
+  for (let i = 0; i < 50; i++) {
+    await Promise.resolve();
+    const tail = _weekLocks.get(VISION_HISTORY_KEY);
+    if (!tail) return;
+    await tail;
+  }
+};
 _state.startVisionHistoryWhenIdle = function() { return startVisionHistoryWhenIdle(); };
 _state.handleResetTokenMismatch = function(tok) { return _handleResetTokenMismatch(tok); };
 _state.getDriveFileMissKeys = function() { return [..._driveFileMissSince.keys()]; };
@@ -654,7 +663,6 @@ _state.getReviewBarOn = function() { return _reviewBarOn; };
 _state.getReviewStepId = function() { return _reviewStepId; };
 _state.getReviewCommitAnswer = function() { return _reviewCommitAnswer; };
 _state.setReviewEditId = function(v) { _reviewEditId = v; };
-_state.getReviewFocusSet = function() { return _reviewFocusSet; };
 _state.getFocusedBranchId = function() { return focusedBranchId; };
 _state.getVisionHistoryPulled = function() { return visionHistoryPulled; };
 _state.setVisionHistoryPulled = function(v) { visionHistoryPulled = v; };
@@ -858,7 +866,6 @@ export const {
   onPeerVisionHistorySaved,
   visionReviewOrder,
   visionReviewPending,
-  visionReviewCounts,
   takeVisionSnapshot,
   startVisionReview,
   recordReviewDecision,
@@ -868,19 +875,14 @@ export const {
   visionReviewMenuState,
   visionDotReason,
   visionReviewState,
-  visionReviewDue,
   visionReviewReason,
   syncCenterReviewDot,
   centerReviewDotRadius,
   readVisionOpened,
   refreshVisionDot,
-  refreshReviewBar,
-  commitVisionReviewStep,
-  syncReviewBarToHistory,
   showNextStepNudge,
   syncVisionHistoryToDrive,
   syncVisionHistoryFromDrive,
-  horizonWindowDays,
   importCarriesRecord,
   isVisionInView,
   isWeekInMemory,
@@ -928,14 +930,11 @@ export const {
   visionStarvingIcon,
   weekKeyForDate,
   isStatsLeaf,
-  canCarryVisionLink,
   setVisionLink,
-  applyVisionLink,
   visionHasIntention,
   visionPickerRows,
   filterVisionPickerRows,
   openVisionLinkPicker,
-  closeVisionLinkPicker,
   isVisionLinkPickerOpen,
   effectiveHorizon,
   // Delete semantics
@@ -989,7 +988,6 @@ export const {
   projectWeek,
   projectTask,
   projectIntention,
-  projectVision,
   commentHasUnsafeLink,
   bridgeNotifyWeekSaved,
   bridgeNotifyVisionHistorySaved,
@@ -1052,7 +1050,6 @@ export const {
   cycleViewLevel,
   getNodeSize,
   makeNodeGroup,
-  updateNodeUI,
   ensureVisionServing,
   settleVisionServing,
   servingLineFor,

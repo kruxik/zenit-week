@@ -1949,7 +1949,7 @@ describe('vision review (spec section 6)', () => {
   const visionUndo = () => _state.getVisionUndoStack().length;
   const hist = () => _state.getVisionHistory();
   const barUp = () => _state.getElement('vision-review-bar').classList.contains('visible');
-  const settleIO = () => new Promise(r => setTimeout(r, 30));
+  const settleIO = () => _state.settleVisionHistory();
   const ids = r => r.pending.map(p => p.id);
 
   beforeEach(async () => {

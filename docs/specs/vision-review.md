@@ -212,7 +212,7 @@ One small dot on the Vision view-toggle button (`#vtb-vision`), a CSS pseudo-ele
 |---|---|---|
 | 1 | A review is due | `lastReviewAt` is more than 91 days old; or there is no `lastReviewAt`, the vision holds at least 5 open intentions and the oldest `_ts` among its nodes is more than 91 days old. |
 | 2 | A review is paused | `current` is not `null`. |
-| 3 | The Vision was not opened for 4 weeks | Per device: the last-opened time is kept in `localStorage` (`zenit-week-vision-opened`) and written when the Vision view opens. Only when the vision holds at least one intention. |
+| 3 | The Vision was not opened for 4 weeks | Per device: the last-opened time is kept in `localStorage` (`zenit-week-vision-opened`) and written when the Vision view opens. Only when the vision holds at least one intention. Untouched playground examples (`_demo`) are not the user's intentions: they count for none of the rules above (the count, the age, the one-intention minimum); a paused walk raises the dot regardless. |
 
 The dot for reason 3 goes away by opening the Vision. For reasons 1 and 2 it goes away by finishing the review. A discard does not touch `lastReviewAt` (section 3.4, row 5), so a review that was due and is discarded stays due and the dot stays; a paused review's dot (reason 2) does go with the discard, since `current` is gone. Nothing else is shown anywhere: no toast, no banner, no badge on the app icon.
 

@@ -258,6 +258,12 @@ describe('menu items per current value', () => {
       expect(shown()).toEqual(['3m', '12m', 'years', 'someday', 'none'].filter(x => x !== h));
     }
   });
+
+  it('offers every value, No horizon included, for a stored value this build does not know', () => {
+    node('k1').horizon = 'decade';
+    showContextMenu(10, 10, 'k1');
+    expect(shown()).toEqual(['3m', '12m', 'years', 'someday', 'none']);
+  });
 });
 
 describe('filter order and hotkeys 1 to 5', () => {

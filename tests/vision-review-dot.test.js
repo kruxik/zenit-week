@@ -33,7 +33,7 @@ function visionOf(n, age = 1, extra = {}) {
 const btn = () => sb.document.getElementById('vtb-vision');
 const hist = (over = {}) => ({ ...emptyVisionHistory(), ...over });
 const setOpened = ms => sb.localStorage.setItem(KEY, iso(ms));
-const settle = () => new Promise(r => setTimeout(r, 30));
+const settle = () => _state.settleVisionHistory();
 
 // The vision as the lookup holds it while a week is in view.
 async function withVision(record, history = hist()) {
@@ -131,6 +131,54 @@ describe('reason 1: a review is due', () => {
     setOpened(ago(1));
     await withVision(visionOf(3, 200, { dropped: true }), hist({ lastReviewAt: iso(ago(200)) }));
     expect(visionDotReason(NOW)).toBeNull();
+  });
+});
+
+describe('the playground examples', () => {
+  const demoVision = age => visionOf(6, age, { _demo: true });
+
+  it('a vision of untouched examples is never due, at 100 days', async () => {
+    setOpened(ago(1));
+    await withVision(demoVision(100));
+    expect(visionDotReason(NOW)).toBeNull();
+    _setVisionLookup(demoVision(100));
+    expect(visionDotReason(NOW)).toBeNull();
+  });
+
+  it('a paused walk on examples alone still raises the dot', async () => {
+    setOpened(ago(1));
+    await withVision(demoVision(1), hist({ current: { id: 'w1', startedAt: iso(ago(1)), order: ['i0'], decisions: {} } }));
+    expect(visionDotReason(NOW)).toBe('paused');
+  });
+
+  it('and never unopened, at 40 days with no stamp or an old one', async () => {
+    await withVision(demoVision(40));
+    expect(visionDotReason(NOW)).toBeNull();
+    setOpened(ago(40));
+    expect(visionDotReason(NOW)).toBeNull();
+  });
+
+  it('an old example does not age the vision, and a young one does not rejuvenate it', async () => {
+    setOpened(ago(1));
+    const young = visionOf(5, 1);
+    young.nodes.push(act('ex1', { _demo: true, _ts: ago(200) }));
+    young.nodes.find(n => n.id === 'nvb1').children.push('ex1');
+    await withVision(young);
+    expect(visionDotReason(NOW)).toBeNull(); // five own, all a day old
+    const old = visionOf(5, 92);
+    old.nodes.push(act('ex1', { _demo: true, _ts: ago(1) }));
+    old.nodes.find(n => n.id === 'nvb1').children.push('ex1');
+    _setVisionLookup(old);
+    expect(visionDotReason(NOW)).toBe('due');
+  });
+
+  it('their own count alone is not enough', async () => {
+    setOpened(ago(1));
+    const rec = visionOf(3, 92);
+    rec.nodes.push(act('ex1', { _demo: true, _ts: ago(92) }), act('ex2', { _demo: true, _ts: ago(92) }));
+    rec.nodes.find(n => n.id === 'nvb1').children.push('ex1', 'ex2');
+    await withVision(rec);
+    expect(visionDotReason(NOW)).toBeNull(); // 3 own + 2 examples
   });
 });
 

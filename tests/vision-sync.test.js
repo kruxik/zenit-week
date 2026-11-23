@@ -13,6 +13,7 @@ import {
   syncVisionToDrive,
   syncVisionFromDrive,
   importCarriesRecord,
+  visionLookup,
 } from './setup.js';
 
 // The vision's storage and sync: one IDB record under `vision`, one Drive file
@@ -80,6 +81,13 @@ describe('Data records', () => {
     await _state.saveValueIDB('vision', vision([branch('vb1')]));
     await _state.handleResetTokenMismatch('fresh-token');
     expect(await _state.loadValueIDB('vision')).toBeNull();
+  });
+
+  it('a Drive reset drops the vision lookup as well, so no link resolves against the discarded one', async () => {
+    await saveVision(vision([branch('vb1', ['i1']), intention('i1', 'vb1')]));
+    expect(visionLookup()).not.toBeNull();
+    await _state.handleResetTokenMismatch('fresh-token');
+    expect(visionLookup() ? visionLookup().has('i1') : false).toBe(false);
   });
 });
 

@@ -28,7 +28,7 @@ const el = id => _state.getElement(id);
 const click = target => { for (const fn of target._listeners.click || []) fn({}); };
 const buttons = () => el('vision-review-actions').children;
 const clickButton = text => click(buttons().find(b => b.textContent === text));
-const settle = () => new Promise(r => setTimeout(r, 30));
+const settle = () => _state.settleVisionHistory();
 const stored = () => loadValueIDB('vision-history');
 const hist = (over = {}) => ({ ...emptyVisionHistory(), ...over });
 const confirmOpen = () => !!sb.window.isAppConfirmOpen && sb.window.isAppConfirmOpen();
@@ -180,6 +180,24 @@ describe('starting', () => {
     expect(pos.textContent).toBe('1 / 5');
     expect(dot.className).toBe('daily-log-branch-dot');
     expect(_state.getFocusedBranchId()).toBe('nvb1');
+  });
+
+  it('opens a collapsed area and any collapsed ancestor so the step is on the map, with no undo step', async () => {
+    const rec = visionRecord();
+    rec.nodes.find(n => n.id === 'nvb1').collapsed = true;
+    rec.nodes.find(n => n.id === 'a1').collapsed = true;
+    await openVision(rec);
+    expect(sb.computeLayout()['a1']).toBeUndefined();
+    startVisionReview();
+    expect(_state.getReviewStepId()).toBe('a1');
+    expect(node('nvb1').collapsed).toBeUndefined();
+    expect(sb.computeLayout()['a1']).toBeTruthy();
+    // The next step sits under the (still folded) a1: opened when it comes up.
+    recordReviewDecision('a1', 'keep');
+    expect(_state.getReviewStepId()).toBe('a1x');
+    expect(node('a1').collapsed).toBeUndefined();
+    expect(sb.computeLayout()['a1x']).toBeTruthy();
+    expect(_state.getVisionUndoStack()).toHaveLength(0);
   });
 
   it('the position counts decided plus one over the walk\'s total', async () => {

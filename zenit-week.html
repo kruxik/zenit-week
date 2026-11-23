@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-yLSgDjLE+ycsxfjeeAFLBJc/Tb9lwSiQtJPLpvJTlkY=';
+               'sha256-n912AViV7H0Rh+21U2OXYxBjaL6M35yZv2cwaDTZv8c=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -1899,7 +1899,6 @@ function isProductionHost(hostname) {
   .vl-list .ctx-item.vl-branch { cursor: default; font-weight: 600; color: var(--text-secondary); pointer-events: none; }
   .vl-list .ctx-item.vl-fixed { color: var(--text-secondary); }
   .vl-list .ctx-item.ctx-item-selected { color: var(--accent-primary); }
-  .vl-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
   #cp-sb-canvas {
     width: 160px;
@@ -7454,8 +7453,11 @@ function mergeVisionHistory(local, remote) {
   out.snapshots = snapshots;
   out.lastReviewAt = _laterIso(l.lastReviewAt, r.lastReviewAt);
   out.discarded = _repairDiscarded([...l.discarded, ...r.discarded]);
-  out.current = _mergeReviewCurrent(l.current, r.current, l.lastReviewAt, r.lastReviewAt);
-  if (out.current && out.discarded.includes(out.current.id)) out.current = null;
+  // A walk discarded anywhere is gone everywhere: it is dropped on each side
+  // before the two are compared, or a stale copy of it would win over the live
+  // walk and then be dropped, wiping both.
+  const live = c => (c && !out.discarded.includes(c.id) ? c : null);
+  out.current = _mergeReviewCurrent(live(l.current), live(r.current), l.lastReviewAt, r.lastReviewAt);
   return out;
 }
 
@@ -7532,6 +7534,7 @@ function forgetVisionHistory() {
 // write landed; a failure is logged and never taken for a week failure. Under
 // the record's own lock so a save and a merge never interleave their writes.
 function saveVisionHistory(data) {
+  const gen = visionHistoryGen;
   return withWeekLock(VISION_HISTORY_KEY, async () => {
     // A merge or a peer tab may have put something on disk since `data` was
     // cloned: the write keeps it, so an append-only snapshot is never dropped
@@ -7559,7 +7562,10 @@ function saveVisionHistory(data) {
     }
     // A caller that put a newer record in memory ahead of its write keeps it as
     // the copy; this (older) write must not bring the older record back.
-    if (_visionHistoryAhead && _visionHistoryAhead !== data) { /* a newer one waits */ }
+    // A wipe (reset, import, sign-out) that overtook this save made it obsolete,
+    // as for loadVisionHistory: the copy stays forgotten.
+    if (gen !== visionHistoryGen) { /* forgotten meanwhile */ }
+    else if (_visionHistoryAhead && _visionHistoryAhead !== data) { /* a newer one waits */ }
     else {
       visionHistory = persisted;
       if (_visionHistoryAhead === data) _visionHistoryAhead = null;
@@ -7769,18 +7775,22 @@ async function refreshVisionLookup() {
 // The first load, after the first paint and off the startup path: opening a week
 // never waits for the vision. Until it lands, visionLookup() answers null.
 function startVisionLookupWhenIdle() {
-  const go = () => { refreshVisionLookup().catch(() => {}); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
-  else setTimeout(go, 3000);
+  runWhenIdle(refreshVisionLookup, 5000, 3000);
+}
+
+// A load that never waits for the first paint: the idle callback with its own
+// timeout where there is one, else a timer. Failures are the loader's to report.
+function runWhenIdle(load, idleTimeout, fallbackDelay) {
+  const go = () => { load().catch(() => {}); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: idleTimeout });
+  else setTimeout(go, fallbackDelay);
 }
 
 // The review history loads the same way, after the week and off the startup
 // path: nothing opens or paints on it, and until it lands visionHistoryReady()
 // says so.
 function startVisionHistoryWhenIdle() {
-  const go = () => { loadVisionHistory().catch(() => {}); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
-  else setTimeout(go, 3000);
+  runWhenIdle(loadVisionHistory, 5000, 3000);
 }
 
 // ─── Name memory (spec: docs/specs/vision-link.md, 3.1) ───────────────────────
@@ -7892,9 +7902,7 @@ function resetNameMemory() {
 }
 
 function startNameMemoryWhenIdle() {
-  const go = () => { buildNameMemory().catch(() => {}); };
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 8000 });
-  else setTimeout(go, 4000);
+  runWhenIdle(buildNameMemory, 8000, 4000);
 }
 
 // The link a new task of this name would take, or null: the index is not ready,
@@ -8019,7 +8027,7 @@ async function computeVisionServing(now = new Date()) {
   // rule 5 (a link anywhere in the lookback) keeps a user who never linked
   // anything free of every mark.
   const silent = n => !!n && n.type === 'activity' && n.priority === 'critical'
-    && !n.dropped && n.achieved !== true && entries.get(n.id).rollup4w === 0;
+    && isOpenIntention(n) && entries.get(n.id).rollup4w === 0;
   if (anyLink) {
     for (const n of visionById.values()) {
       if (silent(n) && !silent(visionById.get(n.parent))) entries.get(n.id).starving = true;
@@ -9828,9 +9836,11 @@ const DATA_RECORDS = [
     exportKey: 'zenit-week-vision-history',
     sanitize: raw => validateAndRepairVisionHistory(raw),
     importDefault: null,
-    // An export from before the review existed says nothing about it, so an
-    // import of one leaves this device's history exactly where it was.
-    keepWhenAbsentOnImport: true,
+    // An append-only record is never wiped: an import unites the bundle's
+    // snapshots with this device's (a snapshot, once taken, is never lost), and
+    // a bundle value that is malformed adds nothing
+    // (no record is written for it, even where none existed).
+    mergeOnImport: (local, imported) => !_isPlainObject(imported) ? null : ({ ...mergeVisionHistory(local, imported), savedAt: Date.now() }),
     // Same policy as the vision: never reports failure.
     push: async () => { await syncVisionHistoryToDrive(); return true; },
   },
@@ -13816,6 +13826,9 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   } catch (e) {
     console.error('[Drive] reset: failed to clear local IndexedDB:', e);
   }
+  // The vision was just deleted: the lookup read the discarded one, as it does
+  // after an import, a sign-out and a dev reset. Read afresh below.
+  _setVisionLookup(null);
   // Clear sync caches so initDriveSync fetches fresh
   clearDriveFileIds();
   lastSyncedHash.clear();
@@ -13844,6 +13857,8 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   // so the in-memory copy still holds the discarded data. The schedule was
   // discarded the same way, and the copy in memory is just as stale.
   await loadSchedule();
+  // The fresh vision (or none) replaces what the lookup held before the wipe.
+  await refreshVisionLookup();
   // Nothing renders from the history yet, so the load stays off this path.
   loadVisionHistory().catch(() => {});
   await loadAndRender(currentWeekKey);
@@ -16299,6 +16314,7 @@ async function importAllData(file) {
     for (const wk of weekKeys) await deleteWeekIDB(wk);
     for (const rec of DATA_RECORDS) {
       if (rec.keepWhenAbsentOnImport && !importCarriesRecord(parsed.data, rec.exportKey)) continue;
+      if (rec.mergeOnImport) continue; // united below, never wiped
       await deleteValueIDB(rec.idbKey);
     }
     endWipe(weekKeys.length + ' weeks');
@@ -16328,7 +16344,10 @@ async function importAllData(file) {
     for (const rec of DATA_RECORDS) {
       const raw = recordsRaw.get(rec.exportKey);
       const parsedRec = raw == null ? null : safeParse(raw);
-      if (parsedRec) await saveValueIDB(rec.idbKey, rec.sanitize(parsedRec));
+      if (parsedRec && rec.mergeOnImport) {
+        const merged = rec.mergeOnImport(await loadValueIDB(rec.idbKey), parsedRec);
+        if (merged) await saveValueIDB(rec.idbKey, merged);
+      } else if (parsedRec) await saveValueIDB(rec.idbKey, rec.sanitize(parsedRec));
       else if (rec.importDefault) await saveValueIDB(rec.idbKey, rec.importDefault());
     }
 
@@ -18163,12 +18182,19 @@ function applyHorizon(id, horizon) {
   touchNode(id);
 }
 
+// An open intention: neither let go nor achieved. The one test every reader of
+// "still asks for something" shares (the due clock, Extend, the serving marks,
+// the review's order and its closed check, the picker).
+function isOpenIntention(node) {
+  return !node.dropped && node.achieved !== true;
+}
+
 // Whether the goal's window has passed (H3): its OWN 3m or 12m, a valid stamp,
 // and now past stamp plus the window. Never an inherited horizon, never a goal
 // that was let go or achieved, never a missing or unreadable stamp (H4: the app
 // never invents one). `now` is injected so a test owns the clock.
 function isHorizonDue(node, now = Date.now()) {
-  if (!node || node.type !== 'activity' || node.dropped || node.achieved === true) return false;
+  if (!node || node.type !== 'activity' || !isOpenIntention(node)) return false;
   const days = horizonWindowDays(node.horizon);
   if (!days || typeof node.horizonAt !== 'string') return false;
   const at = Date.parse(node.horizonAt);
@@ -18179,7 +18205,7 @@ function isHorizonDue(node, now = Date.now()) {
 // its own function so setHorizon keeps its no-op. Only a goal with a 3m or 12m of
 // its own can be extended; the body takes no snapshot and saves nothing.
 function canExtendHorizon(node) {
-  return !!node && node.type === 'activity' && !node.dropped && node.achieved !== true
+  return !!node && node.type === 'activity' && isOpenIntention(node)
     && horizonWindowDays(node.horizon) > 0;
 }
 
@@ -18254,7 +18280,7 @@ function applyVisionLink(id, value) {
 // the first. One week undo step; the explicit link wins over name memory.
 async function addIntentionToWeek(id) {
   const node = isVisionInView() ? findNode(id) : null;
-  if (!node || node.type !== 'activity' || node.dropped || node.achieved) return null;
+  if (!node || node.type !== 'activity' || !isOpenIntention(node)) return null;
   const label = String(node.label || '').split(/\r?\n/)[0].trim();
   if (!label) return null;
   const areaNode = findNode(node.branch);
@@ -21405,7 +21431,7 @@ function weekAnchorIcon(node) {
 // computed, and visionStarving is already false for a user with no links.
 function visionStarvingIcon(node) {
   if (!node || node.type !== 'activity' || !isVisionInView()) return null;
-  if (node.dropped || node.achieved === true) return null;
+  if (!isOpenIntention(node)) return null;
   const entry = _visionServing && _visionServing.byId.get(node.id);
   return entry && entry.starving ? '#icon-hourglass-empty' : null;
 }
@@ -21415,7 +21441,7 @@ function visionStarvingIcon(node) {
 // nobody linked to reads as it always did. Null for no line.
 function servingLineText(node) {
   if (!node || node.type !== 'activity' || !isVisionInView()) return null;
-  if (node.dropped || node.achieved === true) return null;
+  if (!isOpenIntention(node)) return null;
   const serving = _visionServing;
   const entry = serving && serving.anyLink ? serving.byId.get(node.id) : null;
   if (!entry || !(entry.direct || entry.starving)) return null;
@@ -21898,6 +21924,12 @@ function _statsStatusLegend(hasUnplanned, hasDropped = false) {
   return wrap;
 }
 
+// The colour of a branch's dot in a list or a bar, one fallback for the places
+// that show a branch by a plain dot: a muted tone, never a hard-coded hex.
+function branchDotColor(branchId) {
+  return BRANCH_COLORS[branchId]?.main || 'var(--text-dim)';
+}
+
 // The head of a branch row (colour dot, name, count text), shared by the
 // follow-through rows and the Vision and operations rows.
 function _statsBranchHead(label, color, countText) {
@@ -22003,7 +22035,7 @@ function _renderStatsVisionSection() {
   sec.appendChild(legend);
 
   for (const b of share.branches) {
-    const color = (BRANCH_COLORS[b.id] || {}).main || '#888';
+    const color = branchDotColor(b.id);
     const row = document.createElement('div');
     row.className = 'stats-branch-row';
     const head = _statsBranchHead(b.label, color, _pct(b.done, share.total) + '%');
@@ -24521,8 +24553,10 @@ function showContextMenu(x, y, nodeId) {
       if (!closed) show('ctx-add-to-week');
       const prio = node.priority || 'normal';
       ['normal', 'high', 'critical'].forEach(p => { if (p !== prio) show('ctx-prio-' + p); });
-      // A legacy `year` is offered every value (G4): none of them is its own.
-      const horizon = VISION_HORIZONS.has(node.horizon) ? node.horizon : node.horizon === LEGACY_HORIZON ? null : 'none';
+      // A legacy `year` and a value this build does not know are offered every
+      // value, No horizon included (G4, C2): none of them is its own, and the
+      // user can clear what a newer build stored.
+      const horizon = !node.horizon ? 'none' : VISION_HORIZONS.has(node.horizon) ? node.horizon : null;
       HORIZON_MENU_VALUES.forEach(h => { if (h !== horizon) show('ctx-horizon-' + h); });
     }
     positionContextMenu(x, y);
@@ -24883,6 +24917,32 @@ function closeVisionLinkPicker() {
   _vlNodeId = null;
 }
 
+// The one ordered walk of a vision, for the picker and the review: branch by
+// branch in the order the center draws them (every branch when no center names
+// any), then each branch's activities depth first, parents before children. A
+// node is visited once, so a cycle in a record cannot loop. `branch(node)` is
+// called per area; `activity(node, depth)` per intention (areas hold depth 1)
+// and answers the depth its children get, or null to skip its subtree.
+function walkVisionTree(nodes, { branch, activity }) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const center = nodes.find(n => n.type === 'center');
+  const branches = center && (center.children || []).length
+    ? center.children.map(id => byId.get(id)).filter(n => n && n.type === 'branch')
+    : nodes.filter(n => n.type === 'branch');
+  const seen = new Set();
+  const walk = (node, depth) => {
+    if (!node || node.type !== 'activity' || seen.has(node.id)) return;
+    seen.add(node.id);
+    const next = activity(node, depth);
+    if (next === null) return;
+    for (const cid of node.children || []) walk(byId.get(cid), next);
+  };
+  for (const b of branches) {
+    if (branch) branch(b);
+    for (const cid of b.children || []) walk(byId.get(cid), 1);
+  }
+}
+
 // True when the vision holds at least one intention (an activity): the menu item
 // is hidden otherwise, and while the lookup has not loaded.
 function visionHasIntention() {
@@ -24899,27 +24959,15 @@ function visionHasIntention() {
 // is reached, the habit under it may still run.
 function visionPickerRows(lookup) {
   const rows = [];
-  const walk = (node, depth) => {
-    if (node.dropped) return;
-    const listed = !node.achieved;
-    if (listed) rows.push({ node, depth, isBranch: false });
-    for (const cid of node.children || []) {
-      const child = lookup.get(cid);
-      if (child && child.type === 'activity') walk(child, listed ? depth + 1 : depth);
-    }
-  };
-  const all = [...lookup.values()];
-  const center = all.find(n => n.type === 'center');
-  const branches = center && (center.children || []).length
-    ? center.children.map(id => lookup.get(id)).filter(n => n && n.type === 'branch')
-    : all.filter(n => n.type === 'branch');
-  for (const branch of branches) {
-    rows.push({ node: branch, depth: 0, isBranch: true });
-    for (const cid of branch.children || []) {
-      const child = lookup.get(cid);
-      if (child && child.type === 'activity') walk(child, 1);
-    }
-  }
+  walkVisionTree([...lookup.values()], {
+    branch: node => rows.push({ node, depth: 0, isBranch: true }),
+    activity: (node, depth) => {
+      if (node.dropped) return null;
+      const listed = isOpenIntention(node);
+      if (listed) rows.push({ node, depth, isBranch: false });
+      return listed ? depth + 1 : depth;
+    },
+  });
   return rows;
 }
 
@@ -24972,8 +25020,8 @@ function renderVisionLinkList() {
     if (isBranch) {
       const row = addCtxItem(vlList, r => {
         const dot = document.createElement('span');
-        dot.className = 'vl-dot';
-        dot.style.background = BRANCH_COLORS[target.branch || target.id]?.main || 'var(--text-muted)';
+        dot.className = 'daily-log-branch-dot';
+        dot.style.background = branchDotColor(target.branch || target.id);
         r.append(dot, target.label);
       }, () => {}, 'vl-branch');
       setDepth(row, 0);
@@ -34709,21 +34757,13 @@ let _reviewWalkFor = null;
 // not asked about itself, but its open children still are (a let-go cascades, so
 // in practice they are let go too).
 function visionReviewOrder(record) {
-  const nodes = record && Array.isArray(record.nodes) ? record.nodes : [];
-  const byId = new Map(nodes.map(n => [n.id, n]));
-  const center = nodes.find(n => n.type === 'center');
-  const branches = center && (center.children || []).length
-    ? center.children.map(id => byId.get(id)).filter(n => n && n.type === 'branch')
-    : nodes.filter(n => n.type === 'branch');
   const out = [];
-  const seen = new Set();
-  const walk = (node) => {
-    if (!node || node.type !== 'activity' || seen.has(node.id)) return;
-    seen.add(node.id);
-    if (!node.dropped && node.achieved !== true && !node._editing) out.push(node.id);
-    for (const cid of node.children || []) walk(byId.get(cid));
-  };
-  for (const b of branches) for (const cid of b.children || []) walk(byId.get(cid));
+  walkVisionTree(record && Array.isArray(record.nodes) ? record.nodes : [], {
+    activity: (node, depth) => {
+      if (isOpenIntention(node) && !node._editing) out.push(node.id);
+      return depth;
+    },
+  });
   return out;
 }
 
@@ -34889,7 +34929,7 @@ function reviewStepGone(id) {
 // Whether a node still asks for an answer: an open intention. A let-go or an
 // achieved one is skipped by the order (spec 3.2).
 function reviewNodeClosed(node) {
-  return !!node && (node.dropped === true || node.achieved === true);
+  return !!node && !isOpenIntention(node);
 }
 
 // Whether an ancestor of the node is let go (a cascade closed it, the user did
@@ -34989,7 +35029,7 @@ function drawReviewStep(node) {
   const title = document.getElementById('vision-review-title');
   const dot = document.createElement('div');
   dot.className = 'daily-log-branch-dot';
-  dot.style.background = BRANCH_COLORS[node.branch]?.main || 'var(--text-dim)';
+  dot.style.background = branchDotColor(node.branch);
   const label = document.createElement('span');
   label.className = 'vision-review-label';
   label.textContent = node.label || '';
@@ -35030,7 +35070,11 @@ function focusReviewStep(node) {
     if (focusedBranchId !== node.branch) focusBranch(node.branch);
     _reviewFocusSet = true;
   }
-  for (let p = findNode(node.parent); p && p.type === 'activity'; p = findNode(p.parent)) {
+  // Every folded ancestor, an area (a vision branch) included: a node under a
+  // folded parent has no position, so the walk would ask about nothing on the map.
+  const seen = new Set();
+  for (let p = findNode(node.parent); p && !seen.has(p.id); p = findNode(p.parent)) {
+    seen.add(p.id);
     if (p.collapsed) setCollapsed(p.id, false);
   }
   findInMindmap(node.id);
@@ -35194,18 +35238,28 @@ function noteVisionOpened() {
   try { localStorage.setItem(VISION_OPENED_KEY, new Date().toISOString()); } catch (_) { /* private mode */ }
 }
 
+// The oldest `_ts` among the user's own nodes (examples excluded), Infinity when
+// there is none: the age both the due rule and the unopened rule read.
+function visionOldestOwnTs(nodes) {
+  let oldest = Infinity;
+  for (const n of nodes) if (!n._demo && Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
+  return oldest;
+}
+
 // Whether a review is due (spec 5, reason 1), the dot's rule and the agent's
 // `due`: `lastReviewAt` older than 91 days, or none, at least 5 open intentions
 // and the oldest `_ts` among the nodes older than 91 days. Needs an open
-// intention at all. `now` is injected for tests.
+// intention at all. The playground's example intentions (`_demo`, untouched) do
+// not count, for the count or the age: the app asks only when the user's own data
+// give a reason. `now` is injected for tests.
 function visionReviewDue(h, nodes, now = Date.now()) {
-  const openCount = visionReviewOrder({ nodes }).length;
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const openCount = visionReviewOrder({ nodes }).filter(id => !byId.get(id)._demo).length;
   if (!openCount || !h) return false;
   const day = 86400000;
   const last = h.lastReviewAt ? Date.parse(h.lastReviewAt) : NaN;
   if (Number.isFinite(last)) return now - last > VISION_REVIEW_DUE_DAYS * day;
-  let oldest = Infinity;
-  for (const n of nodes) if (Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
+  const oldest = visionOldestOwnTs(nodes);
   return openCount >= VISION_REVIEW_DUE_OPEN_MIN && now - oldest > VISION_REVIEW_DUE_DAYS * day;
 }
 
@@ -35217,11 +35271,14 @@ function visionDotReason(now = Date.now()) {
   const lookup = visionLookup();
   if (!h || !lookup) return null;
   const nodes = [...lookup.values()];
-  if (!nodes.some(n => n.type === 'activity')) return null;
-  if (h.current) return 'paused';
+  // A paused walk is the user's own act, so it asks even on examples alone; a
+  // vision with no intention at all has nothing to resume.
+  if (h.current && nodes.some(n => n.type === 'activity')) return 'paused';
+  // Untouched examples are not the user's intentions: a vision of nothing else
+  // never asks for a review or says it was not opened.
+  if (!nodes.some(n => n.type === 'activity' && !n._demo)) return null;
   const day = 86400000;
-  let oldest = Infinity;
-  for (const n of nodes) if (Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
+  const oldest = visionOldestOwnTs(nodes);
   if (visionReviewDue(h, nodes, now)) return 'due';
   // A device that never recorded an open has no stamp to age: it counts as
   // unopened only once the vision itself is older than the window.

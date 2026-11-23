@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setupServer } from 'msw/node';
 import { useMockServer } from './msw-strict.js';
 import { http, HttpResponse } from 'msw';
@@ -162,6 +162,33 @@ describe('discarded walk-throughs', () => {
     expect(validateAndRepairVisionHistory({ current: cur, discarded: ['w1'] }).current).toBeNull();
     expect(mergeVisionHistory(hist({ current: cur }), hist({ discarded: ['w1'] })).current).toBeNull();
     expect(mergeVisionHistory(hist({ discarded: ['w1'] }), hist({ current: cur })).current).toBeNull();
+  });
+
+  // A stale copy of a discarded walk with the later updatedAt must not win the
+  // comparison against the live walk and then be dropped, wiping both.
+  describe('a stale copy of a discarded walk beside a live one', () => {
+    const live = cur('cNew', '2026-03-01T00:00:00.000Z', 20, { r1: 'keep', r2: 'keep' });
+    const stale = cur('cOld', '2026-02-01T00:00:00.000Z', 90, { r1: 'keep' });
+    const laptop = () => hist({ current: live, discarded: ['cOld'] });
+    const phone = () => hist({ current: stale });
+
+    it('the live walk survives in both merge orders', () => {
+      expect(mergeVisionHistory(laptop(), phone()).current.id).toBe('cNew');
+      expect(mergeVisionHistory(phone(), laptop()).current.id).toBe('cNew');
+      expect(mergeVisionHistory(laptop(), phone()).current.decisions).toEqual({ r1: 'keep', r2: 'keep' });
+    });
+
+    it('three devices reach the same record in every order', () => {
+      const tablet = () => hist({ current: cur('cOld', '2026-02-01T00:00:00.000Z', 50, { r1: 'keep' }) });
+      const devices = [laptop, phone, tablet];
+      const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+      for (const [a, b, c] of perms) {
+        const left = mergeVisionHistory(mergeVisionHistory(devices[a](), devices[b]()), devices[c]());
+        const right = mergeVisionHistory(devices[a](), mergeVisionHistory(devices[b](), devices[c]()));
+        expect(left.current && left.current.id).toBe('cNew');
+        expect(right.current && right.current.id).toBe('cNew');
+      }
+    });
   });
 });
 
@@ -532,10 +559,10 @@ describe('peer tab', () => {
     _state.setVisionHistory(hist());
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('b', D2)] }));
     chan.onmessage({ data: { type: 'week-saved', wk: 'vision', sig: 'x', origin: 'other' } });
-    await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 20)); // absence of an effect: nothing to wait on
     expect(ids(_state.getVisionHistory())).toEqual([]);
     chan.onmessage({ data: { type: 'week-saved', wk: VISION_HISTORY_KEY, sig: 'x', origin: 'other' } });
-    await new Promise(r => setTimeout(r, 20));
+    await _state.settleVisionHistory();
     expect(ids(_state.getVisionHistory())).toEqual(['b']);
   });
 
@@ -562,7 +589,7 @@ describe('data record: export, import, reset', () => {
     expect(keys[keys.length - 1]).toBe('zenit-week-colors');
     const rec = recs.find(r => r.idbKey === VISION_HISTORY_KEY);
     expect(rec.exportKey).toBe('zenit-week-vision-history');
-    expect(rec.keepWhenAbsentOnImport).toBe(true);
+    expect(typeof rec.mergeOnImport).toBe('function');
     expect(rec.importDefault).toBeNull();
   });
 
@@ -630,6 +657,38 @@ describe('data record: export, import, reset', () => {
       await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('keep-me', D1)] }));
       await runImport({ version: 3, data: {} });
       expect(ids(await _state.loadValueIDB(VISION_HISTORY_KEY))).toEqual(['keep-me']);
+    });
+
+    // Spec boundary 5: a snapshot, once taken, is never deleted. The import unites
+    // the bundle's record with the local one instead of replacing it.
+    it('an older bundle over a newer local record keeps the newer snapshot and lastReviewAt', async () => {
+      await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('old', D1), snap('new', D3)], lastReviewAt: D3 }));
+      await runImport({ version: 4, data: { 'zenit-week-vision-history': JSON.stringify(hist({
+        snapshots: [snap('old', D1), snap('mid', D2)], lastReviewAt: D2,
+      })) } });
+      const stored = await _state.loadValueIDB(VISION_HISTORY_KEY);
+      expect(ids(stored)).toEqual(['old', 'mid', 'new']);
+      expect(stored.lastReviewAt).toBe(D3);
+      expect(ids(_state.getVisionHistory())).toEqual(['old', 'mid', 'new']);
+    });
+
+    it('a malformed bundle value writes no record where none existed', async () => {
+      await _state.clearIDBStore();
+      for (const bad of ['{not json', JSON.stringify('text'), JSON.stringify([1, 2])]) {
+        await runImport({ version: 4, data: { 'zenit-week-vision-history': bad } });
+        expect(await _state.loadValueIDB(VISION_HISTORY_KEY)).toBeFalsy();
+      }
+    });
+
+    it('a bundle whose history value is malformed changes nothing', async () => {
+      const local = hist({ snapshots: [snap('keep-me', D1)], lastReviewAt: D1 });
+      for (const bad of ['{not json', JSON.stringify('text'), JSON.stringify([1, 2]), JSON.stringify({ snapshots: 'x', lastReviewAt: 5 })]) {
+        await _state.saveValueIDB(VISION_HISTORY_KEY, structuredClone(local));
+        await runImport({ version: 4, data: { 'zenit-week-vision-history': bad } });
+        const stored = await _state.loadValueIDB(VISION_HISTORY_KEY);
+        expect(ids(stored)).toEqual(['keep-me']);
+        expect(stored.lastReviewAt).toBe(D1);
+      }
     });
   });
 });
@@ -921,10 +980,18 @@ describe('flush on hide', () => {
     expect(_state.getVisionHistorySyncTimer()).not.toBeNull();
     _state.flushAllPendingSyncToDrive();
     expect(_state.getVisionHistorySyncTimer()).toBeNull();
-    await new Promise(r => setTimeout(r, 50));
     // The push pulls first; the 404 sent it to a fresh file, which it then uploaded to.
-    expect(uploads).toEqual(['created']);
+    await vi.waitFor(() => expect(uploads).toEqual(['created']));
     expect(_state.getVisionHistorySyncedHash()).not.toBeNull();
+  });
+});
+
+describe('a save overtaken by a forget', () => {
+  it('does not put its record back in memory', async () => {
+    const saving = saveVisionHistory(hist({ snapshots: [snap('a', D1)] }));
+    forgetVisionHistory();
+    await saving;
+    expect(visionHistoryReady()).toBe(false);
   });
 });
 
@@ -979,19 +1046,19 @@ describe('first pull on sign-in (the real initDriveSync)', () => {
     _state.setDriveFileId(VISION_HISTORY_KEY, 'file_history');
   });
   afterEach(() => { _state.setAccessToken(null); forgetVisionHistory(); });
-  const settle = () => new Promise(r => setTimeout(r, 150));
+  const settle = () => _state.settleVisionHistory();
 
   it('a fresh sign-in pulls the history file and merges it in', async () => {
     remoteBody = hist({ snapshots: [snap('r', D1)], lastReviewAt: D1 });
     await _state.realInitDriveSync();
-    await settle();
-    expect(ids(await _state.loadValueIDB(VISION_HISTORY_KEY))).toEqual(['r']);
+    await vi.waitFor(async () => expect(ids(await _state.loadValueIDB(VISION_HISTORY_KEY))).toEqual(['r']));
   });
 
   it('a pull that failed is not followed by an upload over the file it could not read', async () => {
     remoteStatus = 503;
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('mine', D1)] }));
     await _state.realInitDriveSync();
+    await new Promise(r => setTimeout(r, 50)); // absence of an effect: a timer cannot fail under load
     await settle();
     expect(uploads).not.toContain('file_history');
   });
@@ -1000,8 +1067,7 @@ describe('first pull on sign-in (the real initDriveSync)', () => {
     remoteBody = hist({ snapshots: [snap('r', D1)] });
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('mine', D2)] }));
     await _state.realInitDriveSync();
-    await settle();
-    expect(uploads).toContain('file_history');
+    await vi.waitFor(() => expect(uploads).toContain('file_history'));
   });
 });
 
