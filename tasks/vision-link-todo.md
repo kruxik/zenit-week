@@ -167,13 +167,23 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L6 - Add to week + Stats block
 
-- [ ] T6.1 - `ctx-add-to-week` (*Add to this week* / *Přidat do týdne*) in the menu HTML; shown only on the Vision, on an open intention (not let-go, not achieved, not a branch).
-- [ ] T6.2 - `addIntentionToWeek(id)`: read the intention's label (first line only) and its vision branch label **before** the swap; `await switchView('mindmap')`; continue only if the week is in view (`!isVisionInView()`); pick the week branch whose `foldLabel` equals the vision branch's, else the first branch; `takeSnapshot`, `createTask` (label magic applies), set `vision` to the intention id through `applyVisionLink`, save, then reveal and pulse as `show_task` does (`findInMindmap`). One week undo step.
-- [ ] T6.3 - Stats: `_computeSummarySignature()` includes `vision`; `computeVisionShare()` (pure over the week in view + `visionLookup()`): done weight whose link resolves against the rest of the done weight, with `getPriorityWeight`, plus per vision branch shares.
-- [ ] T6.4 - `renderStatsPanel`: block *Vision and operations* / *Vize a operativa* built from the existing `_stats*` helpers (a two-band bar from `_statsBarSeg`, legend rows from `_statsLegendItem` with the branch colour dot); hidden entirely when the week has no resolving link. Read `docs/specs/stats-panel.md` first.
-- [ ] T6.5 - i18n: `menu.addToWeek`, `stats.vision.title`, `stats.vision.vision`, `stats.vision.operations`, `toast.addedToWeek` (if a toast is the sibling pattern for a cross-view action; otherwise none).
-- [ ] T6.6 - `tests/vision-link-ui.test.js`, part 2: Add to week lands on the Mindmap, in the matching branch (and in the first branch without a match), linked, undoable with one Ctrl+Z, and never writes the vision record; menu gating; Stats block hidden without links and showing the hand-computed share with them.
-- [ ] T6.7 - `npm test` + `npm run validate` + `npm run csp` green; `tests/stats.test.js` and `tests/summary.test.js` unmodified.
+- [x] T6.1 - `ctx-add-to-week` (*Add to this week* / *Přidat do týdne*) in the menu HTML; shown only on the Vision, on an open intention (not let-go, not achieved, not a branch).
+- [x] T6.2 - `addIntentionToWeek(id)`: read the intention's label (first line only) and its vision branch label **before** the swap; `await switchView('mindmap')`; continue only if the week is in view (`!isVisionInView()`); pick the week branch whose `foldLabel` equals the vision branch's, else the first branch; `takeSnapshot`, `createTask` (label magic applies), set `vision` to the intention id through `applyVisionLink`, save, then reveal and pulse as `show_task` does (`findInMindmap`). One week undo step.
+- [x] T6.3 - Stats: `_computeSummarySignature()` includes `vision`; `computeVisionShare()` (pure over the week in view + `visionLookup()`): done weight whose link resolves against the rest of the done weight, with `getPriorityWeight`, plus per vision branch shares.
+- [x] T6.4 - `renderStatsPanel`: block *Vision and operations* / *Vize a operativa* built from the existing `_stats*` helpers (a two-band bar from `_statsBarSeg`, legend rows from `_statsLegendItem` with the branch colour dot); hidden entirely when the week has no resolving link. Read `docs/specs/stats-panel.md` first.
+- [x] T6.5 - i18n: `menu.addToWeek`, `stats.vision.title`, `stats.vision.vision`, `stats.vision.operations`; `toast.addedToWeek` deliberately not added (no sibling toast, see deviations).
+- [x] T6.6 - `tests/vision-link-ui.test.js`, part 2: Add to week lands on the Mindmap, in the matching branch (and in the first branch without a match), linked, undoable with one Ctrl+Z, and never writes the vision record; menu gating; Stats block hidden without links and showing the hand-computed share with them.
+- [x] T6.7 - `npm test` + `npm run validate` + `npm run csp` green; `tests/stats.test.js` and `tests/summary.test.js` unmodified.
+
+### L6 deviations and decisions
+
+- No toast on Add to week (T6.5 `toast.addedToWeek` not added): no sibling cross-view action (Find in mindmap, the week bar) shows one, and the reveal and pulse is the feedback.
+- The Stats block is hidden also when links resolve but no done weight exists yet (a bar over zero is meaningless); the spec only names "no resolving link". Alternative: draw an empty two-band bar.
+- Block lives in its own `#stats-section-vision` container (after Effort & balance, before the trend), `hidden` while it has nothing to show; `_renderStatsEmpty` clears it.
+- `_visionLookupChanged` re-renders the Stats panel when open and the lookup signature moved, so the block appears when the vision loads.
+- `addIntentionToWeek` returns the new task id, or null when nothing was written; it refuses (and does not leave the Vision) for a let-go, achieved or branch node.
+- Review round 1: the branch-row head is now `_statsBranchHead`, shared with `_statsBranchRow`; the click handler catches a failed week load; tests pin persistence, reveal, refusals and explicit-link-over-memory. Left as is: rows are rounded each on their own so they may not sum to the legend (nit); the block shows "Vision 0%" when only open tasks link (the spec's letter); demo vision branches are not relabelled on a language switch (pre-existing); an intention with an empty first line does nothing (labels are trimmed on the Vision).
+- Per-branch rows show each branch's share of the whole done weight (not of the vision part); sorted by weight, descending.
 
 **AC:** one menu click turns an intention into a linked week task the user can undo; the Stats view shows the vision share of the done work only when there is one.
 **Verify:** browser on localhost: Add to week from an intention, Ctrl+Z; mark linked and unlinked tasks done and compare the Stats bar with a hand count.

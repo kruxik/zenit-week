@@ -5,6 +5,8 @@ import {
   _state, _setVisionLookup, showContextMenu, setVisionLink, weekAnchorIcon, visionPickerRows,
   filterVisionPickerRows, openVisionLinkPicker, isVisionLinkPickerOpen, visionHasIntention,
   undo, loadWeekIDB, openDB,
+  addIntentionToWeek, computeVisionShare, switchView, saveWeekIDB, saveValueIDB, loadValueIDB,
+  _computeSummarySignature, renderStatsPanel, buildNameMemory, rememberedVisionLink,
 } from './setup.js';
 
 // The week map's hand-made vision link (spec docs/specs/vision-link.md, 5.1): the
@@ -342,4 +344,259 @@ describe('the repaint while another view is in front', () => {
   });
 
   afterEach(() => _state.setWindowInnerWidth(1280));
+});
+
+
+// ---------------------------------------------------------------------------
+// Part 2: Add to week and the Stats block (spec 5.3, 5.4).
+
+describe('Add to week: the menu item', () => {
+  const addVisible = () => visible('ctx-add-to-week');
+  const onVision = async () => {
+    _state.setTipsSeen({ vision: true });
+    await saveValueIDB('vision', {
+      nodes: [
+        vnode('vb', 'branch', { label: 'Work', children: ['g1', 'g2', 'g3'] }),
+        vnode('g1', 'activity', { parent: 'vb', label: 'Ship it\nsecond line' }),
+        vnode('g2', 'activity', { parent: 'vb', dropped: true }),
+        vnode('g3', 'activity', { parent: 'vb', achieved: true }),
+      ],
+      tombstones: [], crdtVersion: 1,
+    });
+    await switchView('vision');
+  };
+
+  beforeEach(() => _state.useRealIDB(true));
+  afterEach(() => _state.useRealIDB(false));
+
+  it('is shown on an open intention only, never on a branch, a let-go or an achieved one', async () => {
+    await onVision();
+    showContextMenu(10, 10, 'g1');
+    expect(addVisible()).toBe(true);
+    showContextMenu(10, 10, 'g2');
+    expect(addVisible()).toBe(false);
+    showContextMenu(10, 10, 'g3');
+    expect(addVisible()).toBe(false);
+    showContextMenu(10, 10, 'vb');
+    expect(addVisible()).toBe(false);
+  });
+
+  it('is never shown on a week task', async () => {
+    // Show it on the Vision first, so a missing hide on the week path is seen.
+    await onVision();
+    showContextMenu(10, 10, 'g1');
+    expect(addVisible()).toBe(true);
+    await switchView('mindmap');
+    expect(menuFor('task')).toBe(true);
+    expect(addVisible()).toBe(false);
+  });
+});
+
+describe('Add to week: the action', () => {
+  const WK = '2026-20';
+  const seed = async (weekBranches) => {
+    _state.useRealIDB(true);
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['weeks', 'misc'], 'readwrite');
+      tx.objectStore('weeks').clear();
+      tx.objectStore('misc').clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    _state.setTipsSeen({ vision: true });
+    _state.setWindowInnerWidth(1280);
+    const week = { nodes: weekBranches, tombstones: [], crdtVersion: 1 };
+    await saveWeekIDB(WK, structuredClone(week));
+    _state.set(structuredClone(week));
+    await saveValueIDB('vision', {
+      nodes: [
+        vnode('vb', 'branch', { label: 'Family', children: ['g1'] }),
+        vnode('g1', 'activity', { parent: 'vb', label: 'Read more\nsecond line' }),
+      ],
+      tombstones: [], crdtVersion: 1,
+    });
+    await switchView('vision');
+  };
+  afterEach(() => _state.useRealIDB(false));
+
+  it('lands on the Mindmap in the branch with the same folded label, linked, in one undo step', async () => {
+    await seed([branch('work'), { ...branch('fam'), label: ' FAMILY ' }]);
+    const visionBefore = JSON.stringify(await loadValueIDB('vision'));
+    const id = await addIntentionToWeek('g1');
+    expect(_state.getCurrentView()).toBe('mindmap');
+    const task = node(id);
+    expect(task.label).toBe('Read more');
+    expect(task.parent).toBe('fam');
+    expect(task.vision).toBe('g1');
+    expect(_state.getUndoStack()).toHaveLength(1);
+    await undo();
+    expect(_state.get().nodes.some(n => n.id === id)).toBe(false);
+    expect(JSON.stringify(await loadValueIDB('vision'))).toBe(visionBefore);
+  });
+
+  it('falls back to the first branch without a match', async () => {
+    await seed([branch('work'), branch('me')]);
+    const id = await addIntentionToWeek('g1');
+    expect(node(id).parent).toBe('work');
+  });
+
+  it('writes nothing when the swap was overtaken by a switch back to the Vision', async () => {
+    await seed([branch('work')]);
+    const pending = addIntentionToWeek('g1');
+    const back = switchView('vision');
+    const id = await pending;
+    await back;
+    expect(id).toBeNull();
+    expect(_state.get().nodes.some(n => n.vision === 'g1')).toBe(false);
+    expect(_state.getUndoStack()).toHaveLength(0);
+  });
+
+  it('writes nothing when the swap was overtaken by a switch to the Agenda', async () => {
+    await seed([branch('work')]);
+    const pending = addIntentionToWeek('g1');
+    const away = switchView('agenda');
+    const id = await pending;
+    await away;
+    expect(id).toBeNull();
+    expect(_state.get().nodes.some(n => n.vision === 'g1')).toBe(false);
+    expect(_state.getUndoStack()).toHaveLength(0);
+  });
+
+  it('refuses a let-go, an achieved intention, a vision branch and a week task, and stays on the Vision', async () => {
+    await seed([branch('work')]);
+    const v = _state.get().nodes;
+    v.find(n => n.id === 'g1').dropped = true;
+    expect(await addIntentionToWeek('g1')).toBeNull();
+    v.find(n => n.id === 'g1').dropped = false;
+    v.find(n => n.id === 'g1').achieved = true;
+    expect(await addIntentionToWeek('g1')).toBeNull();
+    expect(await addIntentionToWeek('vb')).toBeNull();
+    expect(_state.getCurrentView()).toBe('vision');
+    // A week task: the entry guard (a week in view) answers before any swap.
+    await switchView('mindmap');
+    expect(await addIntentionToWeek('work')).toBeNull();
+    expect(_state.get().nodes.filter(n => n.type === 'activity')).toHaveLength(0);
+  });
+
+  it('persists the new task to the week store', async () => {
+    await seed([branch('work')]);
+    const id = await addIntentionToWeek('g1');
+    const saved = await loadWeekIDB(WK);
+    expect(saved.nodes.find(n => n.id === id)).toMatchObject({ label: 'Read more', vision: 'g1' });
+  });
+
+  it('reveals the new task: the view zooms onto it', async () => {
+    await seed([branch('work')]);
+    const before = _state.getZoom();
+    await addIntentionToWeek('g1');
+    await new Promise(r => setTimeout(r, 600));
+    expect(_state.getZoom()).toBeGreaterThan(before);
+  });
+
+  it('the explicit link wins over a remembered name, even a remembered none', async () => {
+    await seed([branch('work')]);
+    await saveWeekIDB('2026-19', {
+      nodes: [branch('work', ['m']), act('m', 'work', { label: 'Read more', vision: 'none' })],
+      tombstones: [], crdtVersion: 1,
+    });
+    await buildNameMemory();
+    expect(rememberedVisionLink('Read more')).toBe('none');
+    const id = await addIntentionToWeek('g1');
+    expect(node(id).vision).toBe('g1');
+  });
+});
+
+describe('the Stats block', () => {
+  const section = () => _state.getElement('stats-section-vision');
+  // The element stub keeps children apart from textContent, so read the tree.
+  const textOf = el => (el.textContent || '') + (el.children || []).map(textOf).join(' ');
+  const closed = (id, extra = {}) => ({ done: true, doneAt: '2026-05-12T10:00:00.000Z', ...extra });
+  const seedWeek = () => _state.set({
+    nodes: [
+      branch('work', ['a', 'b', 'c', 'd']),
+      act('a', 'work', closed('a', { vision: 'g1' })),
+      act('b', 'work', closed('b', { vision: 'g1', priority: 'high' })),
+      act('c', 'work', closed('c')),
+      act('d', 'work', { vision: 'g1' }),
+    ],
+    tombstones: [],
+  });
+
+  it('is part of the summary signature, so a link change refreshes the panel', () => {
+    seedWeek();
+    const before = _computeSummarySignature();
+    node('c').vision = 'g1';
+    expect(_computeSummarySignature()).not.toBe(before);
+  });
+
+  it('shares the done weight: vision against the rest, and per vision branch', () => {
+    seedWeek();
+    const share = computeVisionShare();
+    // a = 1, b = 3 (high), c = 1 outside; d is open and counts for nothing.
+    expect(share).toMatchObject({ linked: true, visionDone: 4, otherDone: 1, total: 5 });
+    expect(share.branches).toEqual([{ id: 'vb', label: 'vb', done: 4 }]);
+  });
+
+  it('counts inherit-only, tick and legacy leaves and skips none links', () => {
+    _state.set({
+      nodes: [
+        branch('work', ['p', 'q', 'n']),
+        act('p', 'work', { vision: 'g1', children: ['pc'] }),
+        act('pc', 'p', closed('pc')),
+        act('q', 'work', { children: ['t1', 't2'] }),
+        act('t1', 'q', closed('t1', { tickChild: true, tickIndex: 1, vision: 'g1' })),
+        act('t2', 'q', { tickChild: true, tickIndex: 2 }),
+        act('n', 'work', closed('n', { vision: 'none' })),
+      ],
+      tombstones: [],
+    });
+    expect(computeVisionShare()).toMatchObject({ linked: true, visionDone: 2, otherDone: 1, total: 3 });
+  });
+
+  it('is null while the vision has not loaded', () => {
+    seedWeek();
+    _setVisionLookup(null);
+    expect(computeVisionShare()).toBeNull();
+  });
+
+  it('draws the block with the hand-counted share', () => {
+    seedWeek();
+    section().children = [];
+    renderStatsPanel();
+    const sec = section();
+    expect(sec.hidden).toBe(false);
+    const text = textOf(sec);
+    expect(text).toContain('Vision and operations');
+    expect(text).toContain('Vision 80%');
+    expect(text).toContain('Operations 20%');
+    // One row per vision branch, its share of the WHOLE done weight (4 of 5).
+    const rows = [];
+    const walk = el => { if ((el.className || '') === 'stats-branch-row') rows.push(el); (el.children || []).forEach(walk); };
+    walk(sec);
+    expect(rows).toHaveLength(1);
+    expect(textOf(rows[0])).toContain('80%');
+  });
+
+  it('is hidden without a resolving link, with a dangling link, and while the lookup is null', () => {
+    seedWeek();
+    ['a', 'b', 'd'].forEach(id => { delete node(id).vision; });
+    renderStatsPanel();
+    expect(section().hidden).toBe(true);
+    expect(section().textContent).toBe('');
+    node('a').vision = 'gone';
+    renderStatsPanel();
+    expect(section().hidden).toBe(true);
+    node('a').vision = 'g1';
+    _setVisionLookup(null);
+    renderStatsPanel();
+    expect(section().hidden).toBe(true);
+  });
+
+  it('is hidden when links exist but nothing is done yet', () => {
+    seedWeek();
+    ['a', 'b', 'c'].forEach(id => { node(id).done = false; });
+    renderStatsPanel();
+    expect(section().hidden).toBe(true);
+  });
 });

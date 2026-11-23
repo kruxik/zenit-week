@@ -832,6 +832,9 @@ export const {
   horizonFilterMatchSet,
   visionHorizonIcon,
   weekAnchorIcon,
+  addIntentionToWeek,
+  computeVisionShare,
+  renderStatsPanel,
   // Vision serving
   computeVisionServing,
   visionServing,
