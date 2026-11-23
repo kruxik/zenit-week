@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-bZ/qjs3a0FhQbIPRnXoz8jpLki/F+9M7w6OfVCfPJDg=';
+               'sha256-H8dLVuF6/HIo8ALXgXJ5v/fjWvliiNmK8PTRzty/vfg=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -1843,7 +1843,8 @@ function isProductionHost(hostname) {
   }
 
   #color-picker-panel,
-  #baseline-panel {
+  #baseline-panel,
+  #vision-link-panel {
     display: none;
     position: fixed;
     z-index: var(--z-popover); /* Popover layer, peer of #context-menu: above every view (.app-panel 2000) and the toolbar */
@@ -1853,7 +1854,24 @@ function isProductionHost(hostname) {
     animation: fadeIn 0.1s ease-out;
   }
   #color-picker-panel.visible,
-  #baseline-panel.visible { display: flex; }
+  #baseline-panel.visible,
+  #vision-link-panel.visible { display: flex; }
+
+  /* The Vision link picker: a popover in the dialog vocabulary, wider than the
+     baseline panel because it lists the vision. The rows are .ctx-item; the
+     depth rides in --vl-depth so indentation is one rule, not one per level. */
+  #vision-link-panel {
+    width: min(320px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+  }
+  #vision-link-panel .dialog-body { padding: 8px 0; gap: 8px; min-height: 0; flex: 1; }
+  #vision-link-filter { margin: 0 12px; flex-shrink: 0; }
+  .vl-list { overflow-y: auto; min-height: 0; }
+  .vl-list .ctx-item { padding: 8px 20px 8px calc(20px + var(--vl-depth, 0) * 16px); font-size: var(--font-md); }
+  .vl-list .ctx-item.vl-branch { cursor: default; font-weight: 600; color: var(--text-secondary); pointer-events: none; }
+  .vl-list .ctx-item.vl-fixed { color: var(--text-secondary); }
+  .vl-list .ctx-item.ctx-item-selected { color: var(--accent-primary); }
+  .vl-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
   #cp-sb-canvas {
     width: 160px;
@@ -5078,6 +5096,7 @@ Or remove them later in Settings → Help.</div>
   <div class="ctx-separator" id="ctx-sep-2"></div>
   <div class="ctx-item" id="ctx-rename"><svg class="icon" aria-hidden="true"><use href="#icon-pencil"/></svg> <span data-i18n="menu.rename">Rename</span></div>
   <div class="ctx-item" id="ctx-comment"><svg class="icon" aria-hidden="true"><use href="#icon-message"/></svg> <span data-i18n="menu.comment">Comment</span></div>
+  <div class="ctx-item" id="ctx-vision-link"><svg class="icon" aria-hidden="true"><use href="#icon-telescope"/></svg> <span data-i18n="menu.visionLink">Vision link...</span></div>
   <div class="ctx-item" id="ctx-find-in-map"><svg class="icon" aria-hidden="true"><use href="#icon-current-location"/></svg> <span data-i18n="menu.findInMap">Find in mindmap</span></div>
   <div class="ctx-item" id="ctx-add-child"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg> <span data-i18n="menu.addActivity">Add Activity</span></div>
   <div class="ctx-item" id="ctx-collapse"><svg class="icon" aria-hidden="true"><use href="#icon-caret-up"/></svg> <span data-i18n="menu.collapse">Collapse</span></div>
@@ -5165,6 +5184,23 @@ Or remove them later in Settings → Help.</div>
     <div id="bp-buttons" class="dialog-actions">
       <button type="button" id="bp-apply" class="btn commit" data-i18n="baseline.apply">Apply</button>
     </div>
+  </div>
+</div>
+
+<!-- The Vision link picker: a value-configuring popover, closed by its X. The
+     list is rebuilt on every open by openVisionLinkPicker. -->
+<div id="vision-link-panel" class="dialog-shell" role="dialog" aria-modal="true" aria-labelledby="vision-link-title">
+  <div class="dialog-header">
+    <div class="dialog-title" id="vision-link-title" data-i18n="visionLink.title">Vision link</div>
+    <button type="button" class="icon-btn" id="vision-link-close"
+        data-i18n-title="help.close" title="Close" data-i18n-aria="help.close" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
+      </button>
+  </div>
+  <div class="dialog-body">
+    <input type="text" id="vision-link-filter" class="field" autocomplete="off" spellcheck="false"
+      data-i18n-placeholder="visionLink.filter" placeholder="Filter" data-i18n-aria="visionLink.filter" aria-label="Filter">
+    <div id="vision-link-list" class="vl-list"></div>
   </div>
 </div>
 
@@ -5749,6 +5785,7 @@ Or remove them later in Settings → Help.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - this year, in a few years or someday - is set from the context menu and shown as a badge on the node. Filter by it with the Horizon button or 1-4.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.collapse">Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.focus">Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.link">A week task can serve an intention: choose Vision link in its context menu. The task wears a telescope, and its sub-tasks serve the same intention. Choose Operations for work that serves none.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.weekKeys">Week keys do nothing here: Done, Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.</div>
       </div>
 
@@ -6248,6 +6285,7 @@ const QUIESCENCE_PANEL_IDS = [
   'settings-overlay',
   'color-picker-panel',
   'baseline-panel',
+  'vision-link-panel',
 ];
 
 // A reload refetches the whole document whenever the service worker is not the
@@ -7189,6 +7227,28 @@ function visionLookup() {
 function _setVisionLookup(record) {
   _visionLookupSeq++;
   _visionLookupCache = record ? new Map(record.nodes.map(n => [n.id, n])) : null;
+  _visionLookupChanged();
+}
+
+// What an anchor badge reads from the vision is which ids are intentions, so the
+// signature is just those ids. The week map repaints once when the signature
+// moves (the lookup became ready, or an intention appeared or went) and a week
+// task carries a link a badge could depend on; every other vision save leaves the
+// map alone. While the Vision itself is in view nothing is repainted: it is not a
+// week map, and the week is drawn afresh when the user comes back to it.
+let _visionLookupSig = null;
+function _visionLookupChanged() {
+  const sig = _visionLookupCache
+    ? [..._visionLookupCache.values()].filter(n => n.type === 'activity').map(n => n.id).sort().join('\n')
+    : null;
+  if (sig === _visionLookupSig) return;
+  _visionLookupSig = sig;
+  if (isVisionInView()) return;
+  if (!weekData.nodes.some(n => n.vision && n.vision !== 'none')) return;
+  // Whatever view is in front: renderIfVisible draws the map, or flags it stale
+  // when its canvas is hidden (the mobile Agenda), so a reload into the Agenda
+  // and then Mindmap still shows the badges.
+  renderIfVisible();
 }
 
 // Re-read the vision from IndexedDB. A load that a newer save or clear overtook
@@ -7208,6 +7268,7 @@ async function refreshVisionLookup() {
   const record = validateAndRepairVision(raw);
   if (seq !== _visionLookupSeq) return visionLookup();
   _visionLookupCache = new Map(record.nodes.map(n => [n.id, n]));
+  _visionLookupChanged();
   return visionLookup();
 }
 
@@ -10075,7 +10136,7 @@ function _computeNodeSize(nodeId) {
     textW = lines.reduce((max, line) => Math.max(max, measureText(line, style.fontSize, fontWeight)), 0);
     if ((type === 'activity' || type === 'branch') && !isThisNodeEditing) {
       if (node.priority === 'high' || node.priority === 'critical') textW += nodeBadgeSize + style.padX;
-      const right = [node.unplanned, node.reusable, node.dropped, visionAchieved(node), visionHorizonIcon(node)].filter(Boolean).length;
+      const right = [node.unplanned, node.reusable, node.dropped, visionAchieved(node), visionHorizonIcon(node), weekAnchorIcon(node)].filter(Boolean).length;
       if (right) textW += right * nodeBadgeSize + (right - 1) * nodeBadgeGap + style.padX;
     }
   }
@@ -13584,6 +13645,15 @@ const TRANSLATIONS = {
     'menu.prioCritical':          'Priority Critical',
     'menu.rename':                'Rename',
     'menu.comment':               'Comment',
+    'menu.visionLink':            'Vision link...',
+    'visionLink.title':           'Vision link',
+    'visionLink.filter':          'Filter',
+    'visionLink.operations':      'Operations, no link',
+    'visionLink.inherit':         'Inherit',
+    'visionLink.clear':           'Clear',
+    'toast.visionLinked':         'Linked to: {label}',
+    'toast.visionLinkCleared':    'Link cleared',
+    'toast.visionLinkNone':       'Operations, no link',
     'comment.toggleItem':         'Toggle checklist item',
     'comment.openLink':           'Open link',
     'comment.openLinkTitle':      'Open this link?',
@@ -13739,6 +13809,7 @@ const TRANSLATIONS = {
     'help.vision.horizon': 'Horizon - this year, in a few years or someday - is set from the context menu and shown as a badge on the node. Filter by it with the Horizon button or 1-4.',
     'help.vision.collapse': 'Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.',
     'help.vision.focus': 'Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.',
+    'help.vision.link': 'A week task can serve an intention: choose Vision link in its context menu. The task wears a telescope, and its sub-tasks serve the same intention. Choose Operations for work that serves none.',
     'help.vision.weekKeys': 'Week keys do nothing here: Done, Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.',
     'help.escClose':              'Close panel / menu',
     'help.filterDay':             'Filter day',
@@ -14162,6 +14233,15 @@ const TRANSLATIONS = {
     'menu.prioCritical':          'Priorita Kritická',
     'menu.rename':                'Přejmenovat',
     'menu.comment':               'Komentář',
+    'menu.visionLink':            'Vazba na vizi...',
+    'visionLink.title':           'Vazba na vizi',
+    'visionLink.filter':          'Filtrovat',
+    'visionLink.operations':      'Provoz, bez vazby',
+    'visionLink.inherit':         'Převzít',
+    'visionLink.clear':           'Zrušit vazbu',
+    'toast.visionLinked':         'Propojeno s: {label}',
+    'toast.visionLinkCleared':    'Vazba zrušena',
+    'toast.visionLinkNone':       'Provoz, bez vazby',
     'comment.toggleItem':         'Přepnout položku seznamu',
     'comment.openLink':           'Otevřít odkaz',
     'comment.openLinkTitle':      'Otevřít tento odkaz?',
@@ -14317,6 +14397,7 @@ const TRANSLATIONS = {
     'help.vision.horizon': 'Horizont - letos, za pár let nebo jednou - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Filtruješ podle něj tlačítkem Horizont nebo klávesami 1-4.',
     'help.vision.collapse': 'Uzel s potomky můžeš sbalit a skrýt jeho podstrom; odznak ukazuje, kolik je skryto, a kliknutím se rozbalí.',
     'help.vision.focus': 'Zaměřit větev přiblíží jednu oblast a ostatní sbalí a ztlumí; zaměření ukončí Esc, F, logo, klik na střed nebo políčko Zaměření.',
+    'help.vision.link': 'Úkol v týdnu může sloužit nějakému záměru: vyber v jeho kontextové nabídce Vazba na vizi. Úkol dostane dalekohled a jeho podúkoly slouží stejnému záměru. Provoz zvol u práce, která žádnému neslouží.',
     'help.vision.weekKeys': 'Klávesy týdne tu nic nedělají: Hotovo, Neplánováno (U), dny (1-8), Opakované (R), přesun do jiného týdne (N, B), pohyb mezi týdny a Vymazat týden.',
     'help.escClose':              'Zavřít panel / menu',
     'help.filterDay':             'Filtr dne',
@@ -17117,6 +17198,50 @@ function applyHorizon(id, horizon) {
   touchNode(id);
 }
 
+// Whether a week task can carry its own vision link: an ordinary activity, never
+// a day leaf, a tick leaf or a legacy counter (they take their task's link), and
+// never a vision node.
+function canCarryVisionLink(node) {
+  return !!node && node.type === 'activity' && !node.dayChild && !node.tickChild && !isVisionInView();
+}
+
+// The vision link of a week task, written by hand: an intention id, 'none'
+// (operations, no link) or null (drop the own value, so the task inherits again).
+// Week only, refused at the function like every week-only action. A target that
+// is not an intention of the vision is refused too: the picker never offers one,
+// and a hand-made link should never start out dangling. Setting the value it
+// already has is a no-op: no snapshot, no save, no toast.
+function setVisionLink(id, value) {
+  const node = findNode(id);
+  if (!canCarryVisionLink(node)) return false;
+  const next = value === null || value === undefined ? null : value;
+  let target = null;
+  if (next !== null && next !== 'none') {
+    target = visionLookup()?.get(next);
+    if (!target || target.type !== 'activity') return false;
+  }
+  if ((node.vision === undefined ? null : node.vision) === next) return false;
+  takeSnapshot();
+  applyVisionLink(id, next);
+  saveMapRecord();
+  // A badge changes the node's width, so the whole map is repainted.
+  renderIfVisible();
+  showToast(next === null ? t('toast.visionLinkCleared')
+    : next === 'none' ? t('toast.visionLinkNone')
+    : t('toast.visionLinked', { label: target.label }));
+  return true;
+}
+
+// The body of setVisionLink, with no snapshot and no save (the bridge's one-call,
+// one-snapshot rule).
+function applyVisionLink(id, value) {
+  const node = findNode(id);
+  if (!node) return;
+  if (value === null || value === undefined) delete node.vision;
+  else node.vision = value;
+  touchNode(id);
+}
+
 // The outcome / plan-axis body of setStatus: cascades, timestamps, mutual
 // exclusion and the roll-up, with no snapshot and no save. Returns whether the
 // change needs a full render (true) or a surgical repaint will do (false).
@@ -17757,6 +17882,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
   const hasDroppedIcon   = !isCenter && node && (isActivity || isBranch) && node.dropped;
   const hasAchievedIcon  = !isCenter && visionAchieved(node);
   const horizonIcon      = !isCenter ? visionHorizonIcon(node) : null;
+  const anchorIcon       = !isCenter ? weekAnchorIcon(node) : null;
   // Right-hand badges in drawing order. The ban survives greyscale,
   // colour-blindness and the zoomed-out Rocks view, where the diagonal
   // alone gets thin.
@@ -17766,13 +17892,14 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     hasDroppedIcon   && '#icon-ban',
     hasAchievedIcon  && '#icon-trophy',
     horizonIcon,
+    anchorIcon,
   ].filter(Boolean);
   let textX = 0;
   if (hasPriorityIcon || rightIcons.length) {
     const blockW = lines.reduce((max, l) => Math.max(max, measureText(l, fontSize, fontWeight)), 0);
     const leftW  = hasPriorityIcon ? badgeSize : 0;
     const rightW = rightIcons.length ? rightIcons.length * badgeSize + (rightIcons.length - 1) * badgeGap : 0;
-    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][horizon?][gap][edge]:
+    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][horizon?][anchor?][gap][edge]:
     // every gap between edge, icon and text is the same `gap` - padX when the text
     // sets the width, wider and still even when the minimum width wins.
     const gaps = 2 + (hasPriorityIcon ? 1 : 0) + (rightIcons.length ? 1 : 0);
@@ -17797,7 +17924,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     rightIcons.forEach(href => {
       // The horizon badge carries a class so its tip can find it (showBadgeHint).
       if (href === '#icon-trophy') badge(href, rightCursor, 'achieved-badge', getThemeColors().ACHIEVED_ACCENT);
-      else badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : undefined);
+      else badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : href === anchorIcon ? 'anchor-badge' : undefined);
       rightCursor += badgeSize + badgeGap;
     });
   }
@@ -20179,6 +20306,18 @@ function visionHorizonIcon(node) {
   return effectiveHorizon(node) === null ? HORIZON_ICONS.none : null;
 }
 
+// The anchor badge: a week task whose OWN link resolves to an intention wears the
+// telescope. A task that only inherits wears none, nor does 'none', a dangling
+// link or a vision that has not loaded yet. The one condition both the drawing
+// (makeNodeGroup) and the width measure (getNodeSize) read, so they cannot drift
+// and the label stays centred.
+function weekAnchorIcon(node) {
+  if (!node || node.type !== 'activity' || isVisionInView()) return null;
+  if (!node.vision || node.vision === 'none') return null;
+  const target = visionLookup()?.get(node.vision);
+  return target && target.type === 'activity' ? '#icon-telescope' : null;
+}
+
 // The day filter's rule, read on horizons: a node stays when it matches or a
 // descendant does, so the branch above a match stays too. Nodes being typed or
 // added under the filter ride along until they name a horizon.
@@ -22022,6 +22161,8 @@ const ESC_DISMISSALS = [
     dismiss: () => { closeColorPicker(); } },
   { isOpen: () => bpPanel.classList.contains('visible'),
     dismiss: () => { closeBaselinePanel(); } },
+  { isOpen: () => isVisionLinkPickerOpen(),
+    dismiss: () => { closeVisionLinkPicker(); } },
   { isOpen: () => isDayFilterMenuOpen(),
     dismiss: () => { closeDayFilterMenu(); } },
   { isOpen: () => !!ctxMenu && ctxMenu.classList.contains('visible'),
@@ -23167,6 +23308,9 @@ function showContextMenu(x, y, nodeId) {
   document.getElementById('ctx-rename').style.display    = (isCenter  || isCounter || isTick)            ? 'none' : '';
   const isCommentable = isActivity && !isTick && !commentOwner(node).dayChild;
   document.getElementById('ctx-comment').style.display   = isCommentable ? '' : 'none';
+  // Vision link: an ordinary task, and only when the vision holds an intention to
+  // link to - a user with an empty vision never sees it.
+  document.getElementById('ctx-vision-link').style.display = (canCarryVisionLink(node) && visionHasIntention()) ? '' : 'none';
   // Only the Agenda needs a way to the map; on the map the node is already there.
   document.getElementById('ctx-find-in-map').style.display = (currentView === 'agenda' && isActivity) ? '' : 'none';
   document.getElementById('ctx-reschedule').style.display = ((isStdActivity || isTick) && !node.done) ? '' : 'none';
@@ -23445,6 +23589,146 @@ bpInput.addEventListener('keydown', (e) => {
 
 document.addEventListener('pointerdown', (e) => {
   if (bpPanel.classList.contains('visible') && !bpPanel.contains(e.target)) closeBaselinePanel();
+});
+
+// ─── Vision link picker ───────────────────────────────────────────────────────
+// Which intention a week task serves, chosen from the vision. A popover that only
+// configures a value, so it is closed by its X (and Esc, and a click outside) and
+// has no Cancel. The vision comes from visionLookup(), never from weekData.
+const vlPanel = document.getElementById('vision-link-panel');
+const vlFilter = document.getElementById('vision-link-filter');
+const vlList = document.getElementById('vision-link-list');
+let _vlNodeId = null;
+
+function isVisionLinkPickerOpen() {
+  return vlPanel.classList.contains('visible');
+}
+
+function closeVisionLinkPicker() {
+  vlPanel.classList.remove('visible');
+  _vlNodeId = null;
+}
+
+// True when the vision holds at least one intention (an activity): the menu item
+// is hidden otherwise, and while the lookup has not loaded.
+function visionHasIntention() {
+  const lookup = visionLookup();
+  if (!lookup) return false;
+  for (const n of lookup.values()) if (n.type === 'activity') return true;
+  return false;
+}
+
+// The vision as picker rows in tree order: a branch row, then its open intentions
+// indented by depth. A let-go intention is left out with everything under it (the
+// let-go cascades, so they are let go too). An achieved intention is left out but
+// its open children stay, at the depth the achieved one would have had: the goal
+// is reached, the habit under it may still run.
+function visionPickerRows(lookup) {
+  const rows = [];
+  const walk = (node, depth) => {
+    if (node.dropped) return;
+    const listed = !node.achieved;
+    if (listed) rows.push({ node, depth, isBranch: false });
+    for (const cid of node.children || []) {
+      const child = lookup.get(cid);
+      if (child && child.type === 'activity') walk(child, listed ? depth + 1 : depth);
+    }
+  };
+  const all = [...lookup.values()];
+  const center = all.find(n => n.type === 'center');
+  const branches = center && (center.children || []).length
+    ? center.children.map(id => lookup.get(id)).filter(n => n && n.type === 'branch')
+    : all.filter(n => n.type === 'branch');
+  for (const branch of branches) {
+    rows.push({ node: branch, depth: 0, isBranch: true });
+    for (const cid of branch.children || []) {
+      const child = lookup.get(cid);
+      if (child && child.type === 'activity') walk(child, 1);
+    }
+  }
+  return rows;
+}
+
+// The branch row of any match stays: a match with no area above it would float.
+// Case, accents and runs of whitespace (a label may hold a line break) do not
+// matter to the picker's filter: "zdravi" finds "Zdraví".
+function foldPickerText(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function filterVisionPickerRows(rows, query) {
+  const q = foldPickerText(query);
+  if (!q) return rows;
+  const out = [];
+  let pendingBranch = null;
+  for (const row of rows) {
+    if (row.isBranch) { pendingBranch = row; continue; }
+    if (!foldPickerText(row.node.label).includes(q)) continue;
+    if (pendingBranch) { out.push(pendingBranch); pendingBranch = null; }
+    out.push(row);
+  }
+  return out;
+}
+
+function renderVisionLinkList() {
+  vlList.replaceChildren();
+  const node = findNode(_vlNodeId);
+  const lookup = visionLookup();
+  if (!node || !lookup) return;
+  const own = node.vision === undefined ? null : node.vision;
+  const query = vlFilter.value;
+  const pick = value => () => {
+    const id = _vlNodeId;
+    closeVisionLinkPicker();
+    setVisionLink(id, value);
+  };
+  const setDepth = (row, depth) => row.style.setProperty('--vl-depth', String(depth));
+
+  // The two fixed rows stay put while the list is filtered.
+  addCtxItem(vlList, t('visionLink.operations'), pick('none'),
+    own === 'none' ? 'vl-fixed ctx-item-selected' : 'vl-fixed');
+  if (own !== null) {
+    const parent = findNode(node.parent);
+    const inherits = !!parent && effectiveVisionLink(parent, nodeMap) !== null;
+    addCtxItem(vlList, t(inherits ? 'visionLink.inherit' : 'visionLink.clear'), pick(null), 'vl-fixed');
+  }
+  addCtxSeparator(vlList);
+
+  for (const { node: target, depth, isBranch } of filterVisionPickerRows(visionPickerRows(lookup), query)) {
+    if (isBranch) {
+      const row = addCtxItem(vlList, r => {
+        const dot = document.createElement('span');
+        dot.className = 'vl-dot';
+        dot.style.background = BRANCH_COLORS[target.branch || target.id]?.main || 'var(--text-muted)';
+        r.append(dot, target.label);
+      }, () => {}, 'vl-branch');
+      setDepth(row, 0);
+    } else {
+      const row = addCtxItem(vlList, target.label, pick(target.id), own === target.id ? 'ctx-item-selected' : '');
+      setDepth(row, depth);
+    }
+  }
+}
+
+function openVisionLinkPicker(nodeId, x, y) {
+  if (!canCarryVisionLink(findNode(nodeId)) || !visionLookup()) return false;
+  _vlNodeId = nodeId;
+  vlFilter.value = '';
+  renderVisionLinkList();
+  vlPanel.style.visibility = 'hidden';
+  vlPanel.classList.add('visible');
+  const pad = 8;
+  vlPanel.style.left = Math.max(pad, Math.min(x, window.innerWidth - vlPanel.offsetWidth - pad)) + 'px';
+  vlPanel.style.top  = Math.max(pad, Math.min(y, window.innerHeight - vlPanel.offsetHeight - pad)) + 'px';
+  vlPanel.style.visibility = '';
+  setTimeout(() => vlFilter.focus(), 30);
+  return true;
+}
+
+document.getElementById('vision-link-close').addEventListener('click', closeVisionLinkPicker);
+vlFilter.addEventListener('input', renderVisionLinkList);
+document.addEventListener('pointerdown', (e) => {
+  if (isVisionLinkPickerOpen() && !vlPanel.contains(e.target)) closeVisionLinkPicker();
 });
 
 // ─── Week actions ─────────────────────────────────────────────────────────────
@@ -24289,6 +24573,13 @@ document.getElementById('ctx-comment').addEventListener('click', () => {
   // The comment dialog sits below the quick-add panel, so the panel yields.
   if (window.isQuickAddOpen()) window.closeQuickAdd();
   if (id) openCommentDialog(commentOwner(findNode(id))?.id || id);
+});
+
+document.getElementById('ctx-vision-link').addEventListener('click', () => {
+  const id = contextTarget;
+  const rect = ctxMenu.getBoundingClientRect();
+  hideContextMenu();
+  if (id) openVisionLinkPicker(id, rect.right + 4, rect.top);
 });
 
 document.getElementById('ctx-find-in-map').addEventListener('click', () => {

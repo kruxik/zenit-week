@@ -38,7 +38,8 @@ function elementStub() {
         return add;
       }
     },
-    style: {},
+    // setProperty so a custom property is readable as style['--name'].
+    style: { setProperty(k, v) { this[k] = v; } },
     title: '',
     ariaLabel: '',
     placeholder: '',
@@ -48,9 +49,13 @@ function elementStub() {
     innerHTML: '',
     setAttribute: () => {},
     getAttribute: () => null,
-    appendChild: () => {},
+    // Children are recorded (and kept in order) so a test can read the rows a
+    // list was built from; nothing else reads them.
+    children: [],
+    appendChild(k) { this.children.push(k); return k; },
+    append(...kids) { kids.forEach(k => this.children.push(k)); },
     // Like the DOM: the element's text becomes its new children's text.
-    replaceChildren(...kids) { this.textContent = kids.map(k => (typeof k === 'string' ? k : k?.textContent || '')).join(''); },
+    replaceChildren(...kids) { this.children = kids; this.textContent = kids.map(k => (typeof k === 'string' ? k : k?.textContent || '')).join(''); },
     removeChild: () => {},
     insertBefore: () => {},
     querySelector: () => null,
@@ -433,6 +438,8 @@ _state.setWeekKey = function(k) { currentWeekKey = k; };
 _state.getWeekKey = function() { return currentWeekKey; };
 _state.reset     = function() { undoStack = []; redoStack = []; visionUndoStack = []; visionRedoStack = []; };
 _state.getVisionUndoStack = function() { return visionUndoStack; };
+_state.getMapDirty = function() { return _mapDirty; };
+_state.setMapDirty = function(v) { _mapDirty = v; };
 _state.getToastText = function() { return _toast.textContent; };
 _state.clearToast = function() { _toast.textContent = ''; };
 _state.getVisionRedoStack = function() { return visionRedoStack; };
@@ -824,6 +831,16 @@ export const {
   applyHorizon,
   horizonFilterMatchSet,
   visionHorizonIcon,
+  weekAnchorIcon,
+  canCarryVisionLink,
+  setVisionLink,
+  applyVisionLink,
+  visionHasIntention,
+  visionPickerRows,
+  filterVisionPickerRows,
+  openVisionLinkPicker,
+  closeVisionLinkPicker,
+  isVisionLinkPickerOpen,
   effectiveHorizon,
   // Delete semantics
   weekKeyForDayString,
