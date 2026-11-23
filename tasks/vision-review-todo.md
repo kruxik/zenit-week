@@ -177,17 +177,28 @@ New tests: `tests/vision-horizons.test.js` (24), plus in `tests/agent-bridge.tes
 
 ## R5 - The dot
 
-- [ ] T5.1 - `visionDotReason(now = Date.now())`: `'due'` (`lastReviewAt` older than 91 days; or none, at least 5 open intentions and the oldest `_ts` among the vision's nodes older than 91 days), `'paused'` (`current` not null), `'unopened'` (the vision holds at least one intention and `zenit-week-vision-opened` is older than 28 days or absent while the vision is older than 28 days), else `null`. Reads the vision through `visionLookup()` so it works from a week view.
-- [ ] T5.2 - `zenit-week-vision-opened` written (ISO) when the Vision view opens (`switchView` landing on the Vision); per device, never synced.
-- [ ] T5.3 - The dot on `#vtb-vision`: a class toggled on the existing button, drawn by a pseudo-element or child span in the accent colour variable; no text, count or animation; an accessible title on the button says why.
-- [ ] T5.4 - The center node on the Vision wears a small dot of its own while a review is due or paused (not for reason 3).
-- [ ] T5.5 - Refresh points, no timer: boot (after the history and the lookup load), history saved or merged, vision saved or merged, view switched, the day rollover check that already runs.
-- [ ] T5.6 - Help: the Vision section gains the horizons (windows), the due badge and the review, in both languages.
-- [ ] T5.7 - `tests/vision-review-dot.test.js` (spec section 8, row 5): the three reasons each on and off; nothing for an empty vision; opening the Vision clears reason 3 only; finishing or discarding clears 1 and 2.
-- [ ] T5.8 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T5.1 - `visionDotReason(now = Date.now())`: `'due'` (`lastReviewAt` older than 91 days; or none, at least 5 open intentions and the oldest `_ts` among the vision's nodes older than 91 days), `'paused'` (`current` not null), `'unopened'` (the vision holds at least one intention and `zenit-week-vision-opened` is older than 28 days or absent while the vision is older than 28 days), else `null`. Reads the vision through `visionLookup()` so it works from a week view.
+- [x] T5.2 - `zenit-week-vision-opened` written (ISO) when the Vision view opens (`switchView` landing on the Vision); per device, never synced.
+- [x] T5.3 - The dot on `#vtb-vision`: a class toggled on the existing button, drawn by a pseudo-element or child span in the accent colour variable; no text, count or animation; an accessible title on the button says why.
+- [x] T5.4 - The center node on the Vision wears a small dot of its own while a review is due or paused (not for reason 3).
+- [x] T5.5 - Refresh points, no timer: boot (after the history and the lookup load), history saved or merged, vision saved or merged, view switched, the day rollover check that already runs.
+- [x] T5.6 - Help: the Vision section gains the horizons (windows), the due badge and the review, in both languages.
+- [x] T5.7 - `tests/vision-review-dot.test.js` (spec section 8, row 5): the three reasons each on and off; nothing for an empty vision; opening the Vision clears reason 3 only; finishing or discarding clears 1 and 2.
+- [x] T5.8 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** one quiet dot says it is time; ignoring it costs nothing; nothing else ever appears on its own.
 **Verify:** browser on localhost: set `lastReviewAt` and the opened stamp in the past through the console, see the dot on the button and on the center node, clear them by the documented paths.
+
+### R5 deviations and decisions
+
+- Carried over from R4 (done first): (A) `refreshReviewBar` now follows an outcome given outside the bar. When the step's node is let go or achieved by any path (menu, hotkey, undo, a vision merge) and holds no decision, `recordReviewDecision` stores `letgo` / `achieved` and the walk advances; closed by a let-go ancestor (cascade): skipped with no decision; deleted: the walk moves on. The bar's own answers run through `answerReviewStep`, whose guard keeps the re-read triggered by their write from storing a second decision; Let go and Achieved also skip the write when the node is already closed. `mergeRemoteVision` and the undo restore both call the refresh. (B) A held Enter: repeat events are swallowed (and not handed to a hovered node's rename). (C) `visionHistoryPulled` is set through a sequence-numbered `worked()`, only after a non-error outcome and only by the latest pull; two tests added (mutant-closing). (D) Spec: record sketch gains `discarded`, rule S4, decision row 14 (added during implementation); row 5 of 3.4: I hid the discard item while the bar is up (`visionReviewMenuState`), which matches the spec text; the bar's X comes first. Alternative: keep it offered whenever a review exists and reword the spec.
+- No stamp (a device that never recorded an open): not shown until the vision's oldest `_ts` (any node, branches included) is more than 28 days old; after that it reads as unopened until the Vision is opened once.
+- A vision with no intention shows nothing at all, paused included (the menu item is hidden there, so the dot would point at nothing). Due also needs at least one open intention.
+- The dot is refreshed from `_visionLookupChanged` (vision loaded, saved, merged), history load / forget / put / save / merge, `switchView` (also writes the stamp when the Vision opens), `checkDateRollover` (after the editing guard), and `setLanguage` (the title is text). No timer.
+- The tab's title and `aria-label` hold the reason (`vision.dot.due|paused|unopened`); the center node's dot is a circle at the plate's upper right, class `vision-review-dot`, redrawn idempotently by `syncCenterReviewDot`.
+- Help: new row `help.vision.review` (how to start, pause, the dot); the horizon row already explains windows and the clock badge from R2.
+- `tests/setup.js`: stub elements gain a no-op `removeAttribute`; exports `visionDotReason`, `syncCenterReviewDot`, `readVisionOpened`, `refreshVisionDot`, `refreshReviewBar`. No existing assertion changed.
+- Not verified in a browser (no visual check of the dot's position on the tab at phone width).
 
 ### CHECKPOINT 5 - reviewer passes (browser) before R6
 
@@ -219,3 +230,11 @@ New tests: `tests/vision-horizons.test.js` (24), plus in `tests/agent-bridge.tes
 - A resume in the same page session keeps the walk's id set (an intention added mid-walk stays unasked); only a walk this page has not seen rebuilds it.
 - Czech Keep button reads "Ponechat" (Let go stays "Nechat být").
 - Left alone: bar covering the level bar (8), silent unreadable Drive history file (10), paused walk with nothing open left offers only Discard (11).
+
+### R5 review round 1: decisions
+- The center dot keeps about 6 px of screen radius (floor 7 map units, cap 40), resized in `applyTransform`; alternative: a fixed map-unit size, which vanished at a phone's fit zoom.
+- Achieved given outside the bar no longer offers the next step when it finishes the walk (the closing dialog is up); same as the bar's own Achieved.
+- Help row names "the close button on the bar (or Esc)", not X (X is Let go). Center dot named for due and paused only. The paused title now reads "paused or in progress".
+- The Vision in view never reads as unopened (looking at it is an open). The `DEFAULT_START_VIEW` fact (boot rewrites the stamp) is left to the owner.
+- A held Enter is swallowed while an app confirm is open on the Vision, so repeats cannot activate the closing dialog's button.
+- `refreshVisionDot` computes the reason once. Nits left: unreachable `dropped`/`achieved` pre-checks in `REVIEW_ANSWERS` (harmless); walk position "5 / 12" to "5 / 14" after an undo of a parent's let go (consistent with decision 12).

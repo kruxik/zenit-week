@@ -48,6 +48,7 @@ function elementStub() {
     textContent: '',
     innerHTML: '',
     setAttribute: () => {},
+    removeAttribute: () => {},
     getAttribute: () => null,
     // Children are recorded (and kept in order) so a test can read the rows a
     // list was built from; nothing else reads them.
@@ -864,6 +865,12 @@ export const {
   finishVisionReview,
   discardVisionReview,
   visionReviewMenuState,
+  visionDotReason,
+  syncCenterReviewDot,
+  centerReviewDotRadius,
+  readVisionOpened,
+  refreshVisionDot,
+  refreshReviewBar,
   commitVisionReviewStep,
   syncReviewBarToHistory,
   showNextStepNudge,

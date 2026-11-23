@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-FRCEncd06B4KZkJTDOjLkzC6w6ggG6NYvkK4V6UsdxQ=';
+               'sha256-52fsVBBWstkIOOWwFaUHkLlHHzvH6NSEPC266WlbKvk=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -3125,6 +3125,25 @@ function isProductionHost(hostname) {
   /* Only the map tabs (VIEW_TABS `again: 'levels'`) carry a caret; it shows on
      the active one. */
   .view-toggle-btn.active .vtb-caret { display: block; }
+  /* The review dot (spec vision-review 5): one quiet mark on the Vision tab while
+     a review is due or paused, or the Vision has not been opened in a while. No
+     text, no count, no motion; the tab's title says why. */
+  .view-toggle-btn.has-review-dot::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    pointer-events: none;
+  }
+  /* The same mark on the Vision's center node (SVG), for a due or paused review. */
+  .vision-review-dot {
+    fill: var(--accent-primary);
+    pointer-events: none;
+  }
   html.view-levels-open .vtb-caret {
     transform: rotate(180deg);
     opacity: 0.8;
@@ -5836,6 +5855,7 @@ Or remove them later in Settings → Help.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.letGo">Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.achieved">Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - within 3 months, within a year, in a few years or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock appears beside the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-5.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.review">A review is the quarterly walk through the vision: right-click the center (or long-press it) and choose Review the vision, then answer each intention in turn - let it go, edit it, keep it, or for a goal whose window has passed (the clock) extend it or mark it achieved. The close button on the bar (or Esc) pauses; Continue the review picks it up later. A small dot on the Vision tab says a review is due (3 months since the last), paused, or that you have not opened the Vision in 4 weeks; the center wears it too while a review is due or paused. Nothing opens by itself.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.collapse">Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.focus">Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.link">A week task can serve an intention: choose Vision link in its context menu. The task wears a telescope, and its sub-tasks serve the same intention. Choose Operations for work that serves none. On the Vision, a quiet line under a linked intention says how much was done for it in the last 4 weeks and when, and an hourglass marks a critical intention that received nothing in that time.</div>
@@ -7487,6 +7507,7 @@ async function loadVisionHistory() {
   // what was read obsolete: assigning it would bring the pre-wipe record back.
   if (gen !== visionHistoryGen) return visionHistory;
   if (visionHistory === null) visionHistory = validateAndRepairVisionHistory(raw);
+  refreshVisionDot();
   return visionHistory;
 }
 
@@ -7497,6 +7518,7 @@ function forgetVisionHistory() {
   visionHistory = null;
   _visionHistoryAhead = null;
   visionHistoryGen++;
+  refreshVisionDot();
   // A wipe (here or in a peer tab) takes the walk with it: the bar goes too.
   if (_reviewBarOn) { hideReviewBar(); clearReviewFocus(); }
   if (visionHistorySyncDebounceTimer) {
@@ -7542,6 +7564,7 @@ function saveVisionHistory(data) {
       visionHistory = persisted;
       if (_visionHistoryAhead === data) _visionHistoryAhead = null;
     }
+    refreshVisionDot();
     _announceVisionHistory(persisted);
     scheduleVisionHistorySync();
     return true;
@@ -7600,6 +7623,7 @@ function mergeRemoteVisionHistory(remoteRaw) {
     if (mergedHash !== visionHistoryContentHash(remote)) scheduleVisionHistorySync();
     if (diskChanged) tabChannel.postMessage({ type: 'week-saved', wk: VISION_HISTORY_KEY, sig: String(mergedHash), origin: TAB_ID });
     if (diskChanged || memChanged) {
+      refreshVisionDot();
       bridgeNotifyVisionHistorySaved(merged);
       syncReviewBarToHistory();
     }
@@ -7698,6 +7722,9 @@ function _setVisionLookup(record) {
 // week map, and the week is drawn afresh when the user comes back to it.
 let _visionLookupSig = null;
 function _visionLookupChanged() {
+  // The dot reads the vision's intentions and ages: a load, a save and a merge
+  // all arrive here.
+  refreshVisionDot();
   // Before the signature test: the serving reads priority, status and the tree,
   // which the signature (the ids of the intentions) does not see.
   noteVisionServingVision();
@@ -8364,6 +8391,8 @@ async function mergeRemoteVision(remoteRaw) {
       refreshOpenComment();
       syncBranchConfig();
       render();
+      // A merge can close or delete the intention the bar is on.
+      refreshReviewBar();
     }
     return { outcome: 'merged', merged };
   });
@@ -10912,6 +10941,8 @@ let visionHistorySyncDebounceTimer = null;
 let visionHistorySyncedHash = null;
 // True once a pull of the history file answered (anything but 'error') in this sign-in: an append-only record is never pushed ahead of it.
 let visionHistoryPulled = false;
+// Counts the pulls, so an older one finishing late cannot mark a newer one as worked.
+let _visionHistoryPullSeq = 0;
 let lastSeenRemoteVisionHistoryHash = null; // Drive appProperty contentHash the poll last reconciled for the review history
 let lastSeenRemoteColorsHash = null; // Drive appProperty contentHash the poll last reconciled for colors (may be a legacy raw-JSON hash; same decoupling as lastSeenRemoteHash for weeks)
 let tokenRenewalTimer = null;
@@ -13452,6 +13483,9 @@ async function syncVisionHistoryFromDrive() {
   if (!googleAccessToken) return 'error';
   // "A pull worked" is a fact about the latest pull, not about the session: a
   // pull that fails after an earlier success puts the push back behind a pull.
+  // Two pulls can overlap: only the one started last may say it worked.
+  const seq = ++_visionHistoryPullSeq;
+  const worked = () => { if (seq === _visionHistoryPullSeq) visionHistoryPulled = true; };
   visionHistoryPulled = false;
   try {
     const fileId = await getDriveFileId(VISION_HISTORY_KEY);
@@ -13459,16 +13493,16 @@ async function syncVisionHistoryFromDrive() {
       `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`
     );
     if (resp.status === 401) return 'error';
-    if (resp.status === 404) { forgetDriveFileId(VISION_HISTORY_KEY); visionHistoryPulled = true; return 'absent'; }
+    if (resp.status === 404) { forgetDriveFileId(VISION_HISTORY_KEY); worked(); return 'absent'; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const remoteJson = await resp.text();
-    if (!remoteJson.trim()) { visionHistoryPulled = true; return 'absent'; }
+    if (!remoteJson.trim()) { worked(); return 'absent'; }
 
     const rawRemote = JSON.parse(remoteJson);
     const remoteHash = visionHistoryContentHash(rawRemote);
     const { outcome, merged } = await mergeRemoteVisionHistory(rawRemote);
     if (outcome === 'error') return outcome;
-    visionHistoryPulled = true;
+    worked();
     // Same bookkeeping as the vision: a merge that added nothing the file lacks
     // is synced; one that taught us something leaves the hash for the next
     // upload to carry back.
@@ -14372,6 +14406,9 @@ const TRANSLATIONS = {
     'review.hint.due12m':         'The year has passed.',
     'review.hint.legacy':         'Marked "This year". Which horizon now?',
     'review.hint.starving':       'Nothing finished for it in 4 weeks.',
+    'vision.dot.due':             'Time for a review of the vision',
+    'vision.dot.paused':          'A review of the vision is paused or in progress',
+    'vision.dot.unopened':        'You have not opened the Vision in a while',
     'review.discard.title':       'Discard the review?',
     'review.discard.body':        'The decisions made so far are forgotten. Changes already made to the vision stay.',
     'review.discard.ok':          'Discard',
@@ -14659,6 +14696,7 @@ const TRANSLATIONS = {
     'help.vision.letGo': 'Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.',
     'help.vision.achieved': 'Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.',
     'help.vision.horizon': 'Horizon - within 3 months, within a year, in a few years or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock appears beside the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-5.',
+    'help.vision.review': 'A review is the quarterly walk through the vision: right-click the center (or long-press it) and choose Review the vision, then answer each intention in turn - let it go, edit it, keep it, or for a goal whose window has passed (the clock) extend it or mark it achieved. The close button on the bar (or Esc) pauses; Continue the review picks it up later. A small dot on the Vision tab says a review is due (3 months since the last), paused, or that you have not opened the Vision in 4 weeks; the center wears it too while a review is due or paused. Nothing opens by itself.',
     'help.vision.collapse': 'Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.',
     'help.vision.focus': 'Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.',
     'help.vision.link': 'A week task can serve an intention: choose Vision link in its context menu. The task wears a telescope, and its sub-tasks serve the same intention. Choose Operations for work that serves none. On the Vision, a quiet line under a linked intention says how much was done for it in the last 4 weeks and when, and an hourglass marks a critical intention that received nothing in that time.',
@@ -14999,6 +15037,9 @@ const TRANSLATIONS = {
     'review.hint.due12m':         'Ten rok uplynul.',
     'review.hint.legacy':         'Označeno "Letos". Jaký horizont teď?',
     'review.hint.starving':       'Za poslední 4 týdny se pro to nic nedokončilo.',
+    'vision.dot.due':             'Je čas projít vizi',
+    'vision.dot.paused':          'Průchod vizí je pozastavený nebo probíhá',
+    'vision.dot.unopened':        'Vizi jsi už dlouho neotevřel',
     'review.discard.title':       'Zahodit průchod?',
     'review.discard.body':        'Dosavadní rozhodnutí se zapomenou. Změny, které už ve vizi proběhly, zůstanou.',
     'review.discard.ok':          'Zahodit',
@@ -15286,6 +15327,7 @@ const TRANSLATIONS = {
     'help.vision.letGo': 'Nechat být (X) ponechá záměr, který už nechceš naplnit, aniž by se smazal; Vzít zpět (U) ho znovu otevře.',
     'help.vision.achieved': 'Dosaženo (D) označí cíl, kterého jsi dosáhl: na uzlu zůstane pohár a datum. Cílem je jen záměr s horizontem - návyky a vize nekončí. Vzít zpět (U) ho znovu otevře.',
     'help.vision.horizon': 'Horizont - do 3 měsíců, do roka, za pár let nebo jednoho dne - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Horizont na 3 měsíce nebo rok je okno, které začíná ve chvíli, kdy ho nastavíš; po jeho uplynutí se vedle odznaku objeví malé hodiny. Starý horizont „Letos“ nosí otazník, dokud nevybereš nový. Filtruješ podle horizontu tlačítkem Horizont nebo klávesami 1-5.',
+    'help.vision.review': 'Průchod je čtvrtletní procházka vizí: klikni pravým tlačítkem na střed (nebo ho dlouze stiskni) a vyber Projít vizi, pak odpověz u každého záměru - nech ho být, uprav ho, ponech ho, nebo u cíle s uplynulým oknem (hodiny) ho prodluž či označ za dosažený. Zavírací tlačítko lišty (nebo Esc) průchod pozastaví, Pokračovat v průchodu ho později obnoví. Malá tečka na záložce Vize říká, že je průchod na řadě (3 měsíce od posledního), pozastavený, nebo že jsi Vizi 4 týdny neotevřel; střed ji nosí taky, dokud je průchod na řadě nebo pozastavený. Nic se samo neotevře.',
     'help.vision.collapse': 'Uzel s potomky můžeš sbalit a skrýt jeho podstrom; odznak ukazuje, kolik je skryto, a kliknutím se rozbalí.',
     'help.vision.focus': 'Zaměřit větev přiblíží jednu oblast a ostatní sbalí a ztlumí; zaměření ukončí Esc, F, logo, klik na střed nebo políčko Zaměření.',
     'help.vision.link': 'Úkol v týdnu může sloužit nějakému záměru: vyber v jeho kontextové nabídce Vazba na vizi. Úkol dostane dalekohled a jeho podúkoly slouží stejnému záměru. Provoz zvol u práce, která žádnému neslouží. Ve Vizi tichý řádek pod propojeným záměrem říká, kolik se pro něj za poslední 4 týdny udělalo a kdy, a přesýpací hodiny označují kritický záměr, který za tu dobu nedostal nic.',
@@ -15445,6 +15487,7 @@ function setLanguage(lang) {
   localStorage.setItem('zenit-week-lang', lang);
   relabelDemoNodes();
   applyTranslations();
+  refreshVisionDot(); // the tab's title is text, not data-i18n
   if (currentView === 'agenda') renderAgenda();
   renderIfVisible();
   saveBranchColors(); // propagate lang change to Drive via colors file
@@ -18070,7 +18113,10 @@ function setStatus(id, status) {
   else if (isVisionInView() && (status === 'undropped' || status === 'unachieved')) showToast(t('toast.takenBack'));
   else if (status === 'achieved') {
     showToast(t('toast.achieved'));
-    showNextStepNudge(id);
+    // The offer waits for the walk-through's closing dialog too: an achieved
+    // that finished the walk (refreshReviewBar inside commitStatusWrite) is
+    // answered by that dialog, as the bar's own Achieved is.
+    if (!(window.isAppConfirmOpen && window.isAppConfirmOpen())) showNextStepNudge(id);
   }
 }
 
@@ -18845,7 +18891,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
       g.appendChild(btnG);
     });
     // The Vision has no done, so its centre draws no completion ring.
-    if (isVisionInView()) clearPieChart(g);
+    if (isVisionInView()) { clearPieChart(g); syncCenterReviewDot(g); }
     else setPieChart(g, computeWeekStats().global);
   }
 
@@ -23547,6 +23593,13 @@ function _windowKeydownHandler(e) {
     return;
   }
 
+  // A held Enter must not run on into the dialog that the last step opened (the
+  // closing summary focuses its button, which a repeat would activate natively).
+  if (e.key === 'Enter' && e.repeat && currentView === 'vision' && window.isAppConfirmOpen && window.isAppConfirmOpen()) {
+    e.preventDefault();
+    return;
+  }
+
   // The walk-through's committing button answers Enter when nothing else owns
   // the key: not while typing, over a dialog, menu or the comment editor, or on
   // a button that takes the press itself. A hovered node does not own it: each
@@ -23557,6 +23610,9 @@ function _windowKeydownHandler(e) {
       && !(window.isAppConfirmOpen && window.isAppConfirmOpen()) && !ctxMenu.classList.contains('visible') && !isHelpOpen()
       && !isCommentDialogOpen() && !isVisionLinkPickerOpen() && !isDayFilterMenuOpen()
       && colorPickerBranch === null && !_coachmarkVisible) {
+    // A held key repeats: one press answers one intention, so the repeats are
+    // swallowed (not handed on to a hovered node's rename either).
+    if (e.repeat) { e.preventDefault(); return; }
     if (commitVisionReviewStep()) {
       e.preventDefault();
       return;
@@ -27117,6 +27173,7 @@ function checkDateRollover() {
   const week = todayWeekKey();
   if (day === _lastKnownDay && week === _lastKnownWeekKey) return true;
   if (hasEditingNode()) return false;
+  refreshVisionDot();
   // "This week" and the 4-week window of the serving move at the Monday boundary.
   if (isVisionInView()) ensureVisionServing();
 
@@ -28863,7 +28920,12 @@ function switchView(view, opts) {
   // or flags it for the way back.
   if (swapped && (isAgenda || isStats) && !isDesktop) renderIfVisible();
   // The first time the Vision is shown, its tab says what it is.
-  if (view === 'vision') maybeShowHint('vision', document.getElementById('vtb-vision'));
+  if (view === 'vision') {
+    maybeShowHint('vision', document.getElementById('vtb-vision'));
+    // Opening the Vision is what clears the "not opened for a while" dot.
+    noteVisionOpened();
+  }
+  refreshVisionDot();
   return undefined;
 }
 
@@ -28945,6 +29007,7 @@ function applyTransform() {
     );
     if (mapRoot.style.transform) mapRoot.style.transform = '';
   }
+  resizeCenterReviewDot();
   document.getElementById('zoom-label').textContent = Math.round(zoom / ZOOM_DEFAULT * 100) + '%';
   // Clamped: zoom can sit outside the slider's range (the bounds follow the
   // fit zoom, so a re-fit can leave the current zoom below the new minimum).
@@ -34603,6 +34666,7 @@ function takeVisionSnapshot(kind, counts, into) {
 function putVisionHistory(next) {
   visionHistory = next;
   _visionHistoryAhead = next;
+  refreshVisionDot();
   return saveVisionHistory(next);
 }
 
@@ -34691,22 +34755,70 @@ function reviewStepGone(id) {
   return true;
 }
 
-// Called on every vision save: the map stays usable under the bar, so the
-// bar re-reads when its intention vanished (a delete, an undo of an add).
+// Whether a node still asks for an answer: an open intention. A let-go or an
+// achieved one is skipped by the order (spec 3.2).
+function reviewNodeClosed(node) {
+  return !!node && (node.dropped === true || node.achieved === true);
+}
+
+// Whether an ancestor of the node is let go (a cascade closed it, the user did
+// not answer for it).
+function reviewClosedByAncestor(node) {
+  for (let p = findNode(node.parent); p && p.type === 'activity'; p = findNode(p.parent)) {
+    if (p.dropped === true) return true;
+  }
+  return false;
+}
+
+// The bar's own answer is running: it stores its decision itself, so the
+// re-read that its write triggers must not store a second one.
+let _reviewAnswering = false;
+let _reviewRefreshing = false;
+
+// Called on every vision save, after a vision merge and after an undo or redo:
+// the map stays usable under the bar, so the bar follows what happened to its
+// intention. Gone: the walk moves on. Let go or achieved by any other path (the
+// node's menu, a hotkey, an undo, a merge): that is the answer, so the matching
+// decision is stored if none is, and the walk moves on. Closed by a parent's
+// cascade: skipped without a decision.
 function refreshReviewBar() {
+  if (_reviewAnswering || _reviewRefreshing) return;
   if (!_reviewBarOn || !_reviewStepId || !visionReviewActive()) return;
-  if (!findNode(_reviewStepId)) { advanceVisionReview(); return; }
-  // An undo can change the count or the first pending intention under the bar.
-  // The step itself moves only through an answer (which saves first, then stores
-  // its decision and advances), so only the text is redrawn here.
-  drawReviewStep(findNode(_reviewStepId));
+  _reviewRefreshing = true;
+  try {
+    const node = findNode(_reviewStepId);
+    if (!node) { advanceVisionReview(); return; }
+    if (reviewNodeClosed(node)) {
+      const decided = Object.hasOwn(visionHistory.current.decisions, node.id);
+      if (!decided && !reviewClosedByAncestor(node)) {
+        recordReviewDecision(node.id, node.dropped === true ? 'letgo' : 'achieved');
+      } else {
+        advanceVisionReview();
+      }
+      return;
+    }
+    // An undo can change the count or the first pending intention under the bar.
+    // The step itself moves only through an answer (which saves first, then stores
+    // its decision and advances), so only the text is redrawn here.
+    drawReviewStep(node);
+  } finally {
+    _reviewRefreshing = false;
+  }
+}
+
+// One answer of the bar, or of Enter: the guard keeps the re-read that the
+// answer's own write triggers from storing the decision twice.
+function answerReviewStep(answer, id) {
+  if (_reviewAnswering) return;
+  _reviewAnswering = true;
+  try { REVIEW_ANSWERS[answer](id); } finally { _reviewAnswering = false; }
 }
 
 // Each answer: the existing write first, then the one function that records it.
 const REVIEW_ANSWERS = {
   keep:    (id) => { if (!reviewStepGone(id)) recordReviewDecision(id, 'keep'); },
-  letgo:   (id) => { setStatus(id, 'dropped'); if (findNode(id)?.dropped) recordReviewDecision(id, 'letgo'); },
-  achieved:(id) => { setStatus(id, 'achieved'); if (findNode(id)?.achieved) recordReviewDecision(id, 'achieved'); },
+  letgo:   (id) => { if (!findNode(id)?.dropped) setStatus(id, 'dropped'); if (findNode(id)?.dropped) recordReviewDecision(id, 'letgo'); },
+  achieved:(id) => { if (!findNode(id)?.achieved) setStatus(id, 'achieved'); if (findNode(id)?.achieved) recordReviewDecision(id, 'achieved'); },
   extend:  (id) => { if (extendHorizon(id)) recordReviewDecision(id, 'extend'); },
   edit:    (id) => { if (reviewStepGone(id)) return; _reviewEditId = id; startRenameNode(id); },
   none:    (id) => { if (reviewStepGone(id)) return; setHorizon(id, null); recordReviewDecision(id, 'horizon'); },
@@ -34767,14 +34879,14 @@ function drawReviewStep(node) {
   actions.replaceChildren(...buttons.map(([answer, text, commit]) => uiButton({
     label: text,
     variant: commit ? 'commit' : '',
-    onClick: () => { if (_reviewStepId === node.id) REVIEW_ANSWERS[answer](node.id); },
+    onClick: () => { if (_reviewStepId === node.id) answerReviewStep(answer, node.id); },
   })));
 }
 
 // Enter: the committing button's answer, for the step the bar is on.
 function commitVisionReviewStep() {
   if (!_reviewBarOn || !_reviewStepId || !_reviewCommitAnswer) return false;
-  REVIEW_ANSWERS[_reviewCommitAnswer](_reviewStepId);
+  answerReviewStep(_reviewCommitAnswer, _reviewStepId);
   return true;
 }
 
@@ -34884,7 +34996,8 @@ function discardVisionReview() {
 function visionReviewMenuState() {
   const ready = isVisionInView() && visionHistoryReady();
   const open = ready && visionReviewOrder(weekData).length > 0;
-  return { start: open, resume: open && visionReviewActive(), discard: ready && visionReviewActive() };
+  return { start: open, resume: open && visionReviewActive(), // Spec 3.4 row 5: only while paused; with the bar up its X comes first.
+    discard: ready && visionReviewActive() && !_reviewBarOn };
 }
 
 // After a history merge (Drive, a peer tab) or a wipe: the bar follows the state.
@@ -34901,6 +35014,106 @@ function syncReviewBarToHistory() {
 }
 
 document.getElementById('vision-review-close').addEventListener('click', pauseVisionReview);
+
+// ─── Vision review: the dot ───────────────────────────────────────────────────
+// One quiet mark on the Vision tab (and on the Vision's center node) says it is
+// time to look. It is recomputed where its inputs change, never on a timer, and
+// it never opens anything: no toast, no banner, no dialog (spec 5, boundary 3).
+const VISION_OPENED_KEY = 'zenit-week-vision-opened';
+const VISION_REVIEW_DUE_DAYS = 91;
+const VISION_REVIEW_DUE_OPEN_MIN = 5;
+const VISION_UNOPENED_DAYS = 28;
+
+// When this device last opened the Vision (epoch ms), or null: never recorded,
+// or storage is unavailable.
+function readVisionOpened() {
+  try {
+    const at = Date.parse(localStorage.getItem(VISION_OPENED_KEY) || '');
+    return Number.isFinite(at) ? at : null;
+  } catch (_) { return null; }
+}
+
+function noteVisionOpened() {
+  try { localStorage.setItem(VISION_OPENED_KEY, new Date().toISOString()); } catch (_) { /* private mode */ }
+}
+
+// Why the dot shows: 'paused', 'due', 'unopened' or null, in that order of
+// precedence. Null while the history or the vision is not loaded (never a
+// guess), and for a vision with no intention. `now` is injected for tests.
+function visionDotReason(now = Date.now()) {
+  const h = visionHistory;
+  const lookup = visionLookup();
+  if (!h || !lookup) return null;
+  const nodes = [...lookup.values()];
+  if (!nodes.some(n => n.type === 'activity')) return null;
+  if (h.current) return 'paused';
+  const day = 86400000;
+  let oldest = Infinity;
+  for (const n of nodes) if (Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
+  const last = h.lastReviewAt ? Date.parse(h.lastReviewAt) : NaN;
+  const openCount = visionReviewOrder({ nodes }).length;
+  if (openCount) {
+    if (Number.isFinite(last)) {
+      if (now - last > VISION_REVIEW_DUE_DAYS * day) return 'due';
+    } else if (openCount >= VISION_REVIEW_DUE_OPEN_MIN && now - oldest > VISION_REVIEW_DUE_DAYS * day) {
+      return 'due';
+    }
+  }
+  // A device that never recorded an open has no stamp to age: it counts as
+  // unopened only once the vision itself is older than the window.
+  // Looking at the Vision now is an open, whatever the stamp says (a tab left
+  // there for weeks is still being used).
+  if (isVisionInView()) return null;
+  const opened = readVisionOpened();
+  if (opened !== null ? now - opened > VISION_UNOPENED_DAYS * day : now - oldest > VISION_UNOPENED_DAYS * day) {
+    return 'unopened';
+  }
+  return null;
+}
+
+// The center node's own dot, for a review that is due or paused (not for an
+// unopened Vision: the user is there already). Idempotent; called from the node's
+// drawing and from every refresh.
+function syncCenterReviewDot(g, reason = isVisionInView() ? visionDotReason() : null) {
+  if (!g) return;
+  const existing = g.querySelector(':scope > .vision-review-dot');
+  if (reason !== 'due' && reason !== 'paused') { if (existing) existing.remove(); return; }
+  if (existing) return;
+  const r = CENTER_PLATE_R * Math.SQRT1_2;
+  g.appendChild(svgEl('circle', { class: 'vision-review-dot', cx: r, cy: -r, r: centerReviewDotRadius() }));
+}
+
+// The dot is in map units, so it would shrink with the zoom and vanish at the
+// Vision's own fit zoom (a phone). It keeps about 6 px of screen radius, within
+// a floor of 7 map units and a cap so it never swamps the plate.
+function centerReviewDotRadius() {
+  return Math.min(40, Math.max(7, 6 / (zoom || 1)));
+}
+
+function resizeCenterReviewDot() {
+  const dot = document.querySelector('.node-group[data-id="center"] > .vision-review-dot');
+  if (dot) dot.setAttribute('r', centerReviewDotRadius());
+}
+
+// Puts the dot on the Vision tab and on the center node, with the reason in the
+// tab's title and accessible name.
+function refreshVisionDot() {
+  const reason = visionDotReason();
+  const btn = document.getElementById('vtb-vision');
+  if (btn) {
+    btn.classList.toggle('has-review-dot', !!reason);
+    if (reason) {
+      const why = t('vision.dot.' + reason);
+      btn.title = why;
+      btn.setAttribute('aria-label', t('view.vision') + ': ' + why);
+    } else {
+      btn.title = '';
+      btn.removeAttribute('aria-label');
+    }
+  }
+  syncCenterReviewDot(document.querySelector('.node-group[data-id="center"]'), isVisionInView() ? reason : null);
+  return reason;
+}
 
 function maybePlaygroundNudge() {
   if (!shouldShowPlaygroundNudge()) return;

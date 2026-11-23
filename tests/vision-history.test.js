@@ -777,6 +777,41 @@ describe('Vision history Drive sync', () => {
     for (const id of ['d1', 'd2', 'new']) expect(uploads[0].body).toContain(`"id":"${id}"`);
   });
 
+  it('a pull whose merge fails to reach the disk does not count as a pull that worked', async () => {
+    await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('a', D1)] }));
+    await loadVisionHistory();
+    remoteBody = hist({ snapshots: [snap('a', D1), snap('b', D2)] });
+    const sb = _state.sandbox;
+    const real = sb.saveValueIDB;
+    sb.saveValueIDB = () => Promise.reject(new Error('disk full'));
+    let res;
+    try { res = await syncVisionHistoryFromDrive(); }
+    finally { sb.saveValueIDB = real; }
+    expect(res).toBe('error');
+    expect(_state.getVisionHistoryPulled()).toBe(false);
+    seen.length = 0;
+    await syncVisionHistoryToDrive();
+    expect(seen[0].kind).toBe('download');
+  });
+
+  it('of two overlapping pulls only the later one says whether a pull worked', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    let calls = 0;
+    server.use(http.get('https://www.googleapis.com/drive/v3/files/:id', async () => {
+      calls++;
+      if (calls === 1) { await gate; return HttpResponse.json(hist({ snapshots: [snap('a', D1)] })); }
+      return new HttpResponse(null, { status: 503 });
+    }));
+    const first = syncVisionHistoryFromDrive();
+    await new Promise(r => setTimeout(r, 10));
+    expect(await syncVisionHistoryFromDrive()).toBe('error');
+    release();
+    expect(await first).toMatch(/merged|unchanged/);
+    expect(_state.getVisionHistoryPulled()).toBe(false);
+    server.resetHandlers();
+  });
+
   it('a push with no pull yet pulls first, once', async () => {
     await _state.saveValueIDB(VISION_HISTORY_KEY, hist({ snapshots: [snap('a', D1)] }));
     await syncVisionHistoryToDrive();

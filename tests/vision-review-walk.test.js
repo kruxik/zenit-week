@@ -4,7 +4,7 @@ import {
   emptyVisionHistory, loadVisionHistory, forgetVisionHistory, mergeRemoteVisionHistory, saveVisionHistory,
   visionReviewOrder, visionReviewPending, takeVisionSnapshot, startVisionReview, recordReviewDecision,
   pauseVisionReview, discardVisionReview, visionReviewMenuState, showNextStepNudge, commitEdit, cancelEdit,
-  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory,
+  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory, mergeRemoteVision, finishVisionReview,
 } from './setup.js';
 
 // The walk-through (spec docs/specs/vision-review.md, 3.2 to 3.4 and 4): the
@@ -910,5 +910,182 @@ describe('review findings, round two', () => {
     startVisionReview();
     forgetVisionHistory();
     expect(el('vision-review-bar').classList.contains('visible')).toBe(false);
+  });
+});
+
+describe('an outcome given to the step\'s intention outside the bar', () => {
+  const decisions = () => _state.getVisionHistory().current.decisions;
+  // The center menu tests above leave the menu's stub open, which owns Enter.
+  beforeEach(() => el('context-menu').classList.remove('visible'));
+
+  it('let go through the node\'s menu: the walk stores let go and moves on, once', async () => {
+    await openVision();
+    startVisionReview();
+    expect(_state.getReviewStepId()).toBe('a1');
+    setStatus('a1', 'dropped');
+    expect(decisions()).toEqual({ a1: 'letgo' });
+    // a1x went with it by cascade: skipped, no decision of its own.
+    expect(_state.getReviewStepId()).toBe('a2x');
+  });
+
+  it('achieved by the hotkey: the walk stores achieved and moves on', async () => {
+    const rec = visionRecord();
+    Object.assign(rec.nodes.find(n => n.id === 'a1'), { horizon: '12m', horizonAt: ISO(Date.now() - DAY) });
+    await openVision(rec);
+    startVisionReview();
+    _state.setHoveredNode('a1');
+    press('d');
+    _state.setHoveredNode(null);
+    expect(node('a1').achieved).toBe(true);
+    expect(decisions()).toEqual({ a1: 'achieved' });
+    expect(_state.getReviewStepId()).toBe('a1x');
+  });
+
+  it('let go by the X hotkey is the same answer', async () => {
+    await openVision();
+    startVisionReview();
+    _state.setHoveredNode('a1');
+    press('x');
+    _state.setHoveredNode(null);
+    expect(decisions()).toEqual({ a1: 'letgo' });
+    expect(_state.getReviewStepId()).toBe('a2x');
+  });
+
+  it('a parent let go while the bar is on its child: the child is skipped with no decision of its own', async () => {
+    await openVision();
+    startVisionReview();
+    recordReviewDecision('a1', 'keep');
+    expect(_state.getReviewStepId()).toBe('a1x');
+    setStatus('a1', 'dropped');
+    expect(node('a1x').dropped).toBe(true);
+    expect(decisions()).toEqual({ a1: 'keep' });
+    expect(_state.getReviewStepId()).toBe('a2x');
+  });
+
+  it('the bar\'s own Let go writes and stores once: one step, no second toast', async () => {
+    await openVision();
+    startVisionReview();
+    _state.clearToast();
+    clickButton('Let go');
+    expect(decisions()).toEqual({ a1: 'letgo' });
+    expect(_state.getReviewStepId()).toBe('a2x');
+    expect(visionReviewPending()).toEqual(['a2x', 'a3', 'c1']);
+  });
+
+  it('a vision merge that lets the step\'s intention go counts as that answer', async () => {
+    await openVision();
+    startVisionReview();
+    const remote = structuredClone(_state.get());
+    Object.assign(remote.nodes.find(n => n.id === 'a1'), { dropped: true, droppedAt: ISO(Date.now()), _ts: Date.now() + 5000 });
+    await mergeRemoteVision(remote);
+    expect(decisions()).toEqual({ a1: 'letgo' });
+    expect(_state.getReviewStepId()).not.toBe('a1');
+  });
+
+  it('a vision merge that deletes the step\'s intention moves on and stores nothing for it', async () => {
+    await openVision();
+    startVisionReview();
+    const remote = structuredClone(_state.get());
+    remote.nodes = remote.nodes.filter(n => n.id !== 'a1');
+    remote.nodes.find(n => n.id === 'nvb1').children = ['a2', 'a3'];
+    remote.tombstones = [...remote.tombstones, 'a1'];
+    await mergeRemoteVision(remote);
+    expect(node('a1')).toBeUndefined();
+    expect(decisions()).toEqual({});
+    expect(_state.getReviewStepId()).not.toBe('a1');
+  });
+
+  it('undo of an outside let go re-opens the node but the stored answer stays', async () => {
+    await openVision();
+    startVisionReview();
+    setStatus('a1', 'dropped');
+    await undo();
+    expect(node('a1').dropped).toBeFalsy();
+    expect(decisions()).toEqual({ a1: 'letgo' });
+    expect(visionReviewPending()).not.toContain('a1');
+  });
+
+  it('the closing counts match a walk with an outside let go', async () => {
+    await openVision();
+    startVisionReview();
+    setStatus('a1', 'dropped');
+    for (let i = 0; i < 8 && _state.getReviewBarOn(); i++) press('Enter');
+    await settle();
+    const snap = (await stored()).snapshots.find(x => x.kind === 'review');
+    expect(snap).toBeTruthy();
+    expect(snap.counts).toMatchObject({ letGo: 1, kept: 3, achieved: 0 });
+    expect((await stored()).current).toBeNull();
+  });
+});
+
+describe('a held Enter', () => {
+  beforeEach(() => el('context-menu').classList.remove('visible'));
+  it('answers one intention, not one per repeat event', async () => {
+    await openVision();
+    startVisionReview();
+    const ev = repeat => ({
+      key: 'Enter', repeat, preventDefault: () => {}, stopPropagation: () => {}, target: { tagName: 'DIV' },
+      metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    });
+    _state.triggerKeydown(ev(false));
+    _state.triggerKeydown(ev(true));
+    _state.triggerKeydown(ev(true));
+    expect(_state.getVisionHistory().current.decisions).toEqual({ a1: 'keep' });
+  });
+});
+
+describe('review findings, round three', () => {
+  beforeEach(() => el('context-menu').classList.remove('visible'));
+
+  it('the bar\'s own Let go writes once: one undo step, one toast, one history write', async () => {
+    await openVision();
+    startVisionReview();
+    _state.clearToast();
+    const real = sb.putVisionHistory;
+    let writes = 0;
+    sb.putVisionHistory = (...a) => { writes++; return real(...a); };
+    try { clickButton('Let go'); } finally { sb.putVisionHistory = real; }
+    await settle();
+    expect(writes).toBe(1);
+    expect(_state.getVisionUndoStack()).toHaveLength(1);
+    expect(_state.getToastText()).toBe('Let go');
+    expect(_state.getVisionHistory().current.decisions).toEqual({ a1: 'letgo' });
+  });
+
+  it('Achieved outside the bar on the last pending step finishes the walk with no next-step offer', async () => {
+    const rec = { nodes: [vb('nvb1', ['a1']), act('a1', 'nvb1', { horizon: '12m', horizonAt: ISO(Date.now() - DAY) })], tombstones: [], crdtVersion: 1 };
+    await openVision(rec);
+    startVisionReview();
+    sb.hideNextStepNudge();
+    _state.setHoveredNode('a1');
+    press('d');
+    _state.setHoveredNode(null);
+    expect(node('a1').achieved).toBe(true);
+    expect(confirmOpen()).toBe(true);
+    expect(el('next-step-nudge').classList.contains('visible')).toBe(false);
+  });
+
+  it('Discard is not offered while the bar is up, only while paused', async () => {
+    await openVision();
+    startVisionReview();
+    expect(visionReviewMenuState().discard).toBe(false);
+    pauseVisionReview();
+    expect(visionReviewMenuState().discard).toBe(true);
+  });
+
+  it('a held Enter does not run on into the closing dialog', async () => {
+    const rec = { nodes: [vb('nvb1', ['a1']), act('a1', 'nvb1')], tombstones: [], crdtVersion: 1 };
+    await openVision(rec);
+    startVisionReview();
+    const prevented = [];
+    const ev = repeat => ({
+      key: 'Enter', repeat, preventDefault: () => prevented.push(repeat), stopPropagation: () => {}, target: { tagName: 'BUTTON' },
+      metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    });
+    _state.triggerKeydown({ ...ev(false), target: { tagName: 'DIV' } });
+    expect(confirmOpen()).toBe(true);
+    prevented.length = 0;
+    _state.triggerKeydown(ev(true));
+    expect(prevented).toEqual([true]);
   });
 });

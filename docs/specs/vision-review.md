@@ -120,6 +120,7 @@ visionHistory = {
     updatedAt,          // epoch ms, bumped on every decision
     decisions: { [visionNodeId]: 'keep' | 'edit' | 'letgo' | 'achieved' | 'extend' | 'horizon' }
   },
+  discarded: [ ... ],   // ids of walk-throughs thrown away (added during implementation, rule S4)
   savedAt
 }
 ```
@@ -129,6 +130,7 @@ visionHistory = {
 | S1 | `snapshots`: union by `id`. A snapshot is immutable once written. |
 | S2 | `lastReviewAt`: the later one. |
 | S3 | `current`: the one with the higher `updatedAt`; a side whose `current` is `null` wins only when its `lastReviewAt` is later than the other side's `current.startedAt` (the walk-through was finished there). Same `id` on both sides: `decisions` are united, the side with the higher `updatedAt` winning per key. |
+| S4 | `discarded`: union by id. A `current` whose `id` is in the united list is dropped on every side, so a discarded walk-through does not come back from a copy that still holds it (S3 alone cannot express a discard). |
 
 The walk-through is **app state, not view state**: closing the tab, switching to the week or reloading keeps it. It is never part of an undo snapshot. The decisions that write to the vision (edit, let go, achieved, extend, horizon) are ordinary vision edits, each one undo step on the vision's own stack.
 
@@ -176,7 +178,7 @@ While the walk-through bar is up, the map stays fully usable: the user may pan, 
 | 2 | Start from the dot | Opening the Vision while a review is due does **not** start it and shows no offer. The dot on the button and the menu item are the only ways in. One exception: the center node wears a small dot of its own while a review is due or paused, so the user who came because of the dot sees where to click. |
 | 3 | Pause | X, Esc, or leaving the Vision. |
 | 4 | Finish | When no open intention is left without a decision: a snapshot with `kind: 'review'` is stored, `lastReviewAt` is set, `current` becomes `null`, the focus is cleared, and one closing dialog (the dialog row of the component table, a single *Done* button) shows the counts: kept, edited, let go, achieved, extended, and the labels of goals achieved since the previous review. |
-| 5 | Abandon | Center node menu while paused: *Discard the review* / *Zahodit průchod*, through `showAppConfirm`. Clears `current`, writes no snapshot, does not touch `lastReviewAt`. Vision edits already made stay. |
+| 5 | Abandon | Center node menu while paused (the item is hidden while the bar is up, whose X pauses first): *Discard the review* / *Zahodit průchod*, through `showAppConfirm`. Clears `current`, writes no snapshot, does not touch `lastReviewAt`. Vision edits already made stay. |
 | 6 | An empty vision | With no open intention the menu item is hidden. |
 
 ---
@@ -310,3 +312,4 @@ Manual, in the browser, light and dark, desktop and phone width: start a review 
 | 11 | A separate yearly review | No. The closing summary lists what was achieved since the last review. | A yearly mode with its own screen. |
 | 12 | Undo of a decision | Reverts the vision edit, not the walk position. | Step the walk back too. |
 | 13 | Forward compatibility of vision records (section 2.6) | Keep unknown fields and values from now on. Whether to ship that rule in the first public Vision release is the owner's call. | Leave stripping as it is. |
+| 14 | A discard that survives a merge (added during implementation, R4) | The history record carries a `discarded` list of walk-through ids, merged by union (S4); a `current` with a listed id is dropped everywhere. | No such field: a discard is `current = null` and a Drive copy still holding the walk-through brings it back on another device. |
