@@ -10,15 +10,26 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L1 - Model (logic only) <- regression cliff
 
-- [ ] T1.1 - `validateAndRepair`: rule L2. Keep `vision` only on a node of `type: 'activity'` that is not a day leaf (`dayChild`), not a tick leaf (`tickChild`) and whose value is `'none'` or passes `isValidNodeId`; delete it anywhere else (branch, center, counter, managed leaves, any other value). Shape only: never check that the target exists (L5).
-- [ ] T1.2 - `effectiveVisionLink(node, byId)` beside `loadVision`: walk up through parents while they are activities, return the first own `vision` (an id or `'none'`), else `null`. Pure: takes the node map, never reads `nodeMap` or `weekData`. Guard against a parent cycle.
-- [ ] T1.3 - `resolveVisionLink(node, byId, visionById)`: the vision node, or `null` when the effective link is absent, `'none'`, or names nothing in `visionById` or a node that is not `type: 'activity'` (L4, L5). A let-go or achieved target still resolves.
-- [ ] T1.4 - Vision lookup for week views: `visionLookup()` returns a `Map` of id to vision node (from `weekData` while `isVisionInView()`, else the cached copy) or `null` while never loaded; `refreshVisionLookup()` loads it with `loadVision()`. Refresh from `saveVision`, `mergeRemoteVision`, `onPeerVisionSaved`, the import path, and clear on sign-out / reset / dev reset. First load is lazy after boot and never blocks opening a week.
-- [ ] T1.5 - `stripVisionNode` / `VISION_NODE_FIELDS` untouched; a test proves a vision node arriving with `vision` loses it (L3).
-- [ ] T1.6 - `tests/vision-link-model.test.js` (spec section 8, row 1): validator keeps a valid id and `'none'`, deletes anything else and deletes the field on branch, day leaf, tick leaf, counter; effective link through three levels; `'none'` stops inheritance; dangling resolves to unlinked and is **not** stripped; a vision branch is not a target; `mergeWeekData` carries the field on `_ts` both ways.
-- [ ] T1.7 - The pin: a week with no `vision` field anywhere validates and serializes byte-identically to before (compare `JSON.stringify` of `validateAndRepair` output against a fixture taken from the untouched code path, and the week content hash).
-- [ ] T1.8 - Docs: `CLAUDE.md` data model block gains `vision` with a one-line comment; `docs/specs/vision-canvas.md` marks non-goals 2 and 3 as lifted by `vision-link.md` and adds `vision` to the "never on a vision node" list.
-- [ ] T1.9 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T1.1 - `validateAndRepair`: rule L2. Keep `vision` only on a node of `type: 'activity'` that is not a day leaf (`dayChild`), not a tick leaf (`tickChild`) and whose value is `'none'` or passes `isValidNodeId`; delete it anywhere else (branch, center, counter, managed leaves, any other value). Shape only: never check that the target exists (L5).
+- [x] T1.2 - `effectiveVisionLink(node, byId)` beside `loadVision`: walk up through parents while they are activities, return the first own `vision` (an id or `'none'`), else `null`. Pure: takes the node map, never reads `nodeMap` or `weekData`. Guard against a parent cycle.
+- [x] T1.3 - `resolveVisionLink(node, byId, visionById)`: the vision node, or `null` when the effective link is absent, `'none'`, or names nothing in `visionById` or a node that is not `type: 'activity'` (L4, L5). A let-go or achieved target still resolves.
+- [x] T1.4 - Vision lookup for week views: `visionLookup()` returns a `Map` of id to vision node (from `weekData` while `isVisionInView()`, else the cached copy) or `null` while never loaded; `refreshVisionLookup()` loads it with `loadVision()`. Refresh from `saveVision`, `mergeRemoteVision`, `onPeerVisionSaved`, the import path, and clear on sign-out / reset / dev reset. First load is lazy after boot and never blocks opening a week.
+- [x] T1.5 - `stripVisionNode` / `VISION_NODE_FIELDS` untouched; a test proves a vision node arriving with `vision` loses it (L3).
+- [x] T1.6 - `tests/vision-link-model.test.js` (spec section 8, row 1): validator keeps a valid id and `'none'`, deletes anything else and deletes the field on branch, day leaf, tick leaf, counter; effective link through three levels; `'none'` stops inheritance; dangling resolves to unlinked and is **not** stripped; a vision branch is not a target; `mergeWeekData` carries the field on `_ts` both ways.
+- [x] T1.7 - The pin: a week with no `vision` field anywhere validates and serializes byte-identically to before (compare `JSON.stringify` of `validateAndRepair` output against a fixture taken from the untouched code path, and the week content hash).
+- [x] T1.8 - Docs: `CLAUDE.md` data model block gains `vision` with a one-line comment; `docs/specs/vision-canvas.md` marks non-goals 2 and 3 as lifted by `vision-link.md` and adds `vision` to the "never on a vision node" list.
+- [x] T1.9 - `npm test` + `npm run validate` + `npm run csp` green.
+
+### L1 deviations and decisions
+
+- The vision lookup is rebuilt from `weekData` on every `visionLookup()` call while the Vision is in view (no memo): a memo keyed on the live, in-place-mutated record would go stale, and the build is one pass. Later slices that call it per node should hoist the call.
+- A second read in flight is guarded by a sequence counter (`_visionLookupSeq`), so a slow `refreshVisionLookup()` never overwrites a newer save, merge or clear. The helper `_setVisionLookup(record)` is the one writer (null clears); it is exported to tests only.
+- `onPeerVisionSaved` refreshes the lookup from IndexedDB when a week is in view (it used to return at once); a Drive merge that changes nothing leaves the lookup alone.
+- Import refreshes the lookup (awaited, one IDB read) right after the records are rewritten; sign-out and dev reset clear it before wiping.
+- First load: `startVisionLookupWhenIdle()`, called after `startBridgeWhenIdle()` at boot, uses `requestIdleCallback` (timeout 5 s) with a 3 s timer fallback, like the editor prefetch.
+- `refreshVisionLookup` reads the raw value (not `loadVision`, whose contract is untouched) so a failed read keeps the previous lookup; `mergeRemoteVision` caches the merged record only after its write landed.
+- `effectiveVisionLink` starts at the node whatever its type (a counter, day leaf or tick leaf inherits); only an activity reads an own value.
+- The byte-identical pin is a literal JSON string and week content hash captured from the validator at HEAD (`git show HEAD:zenit-week.html` run through a throwaway harness copy), inline in `tests/vision-link-model.test.js` (no extra fixture file).
 
 **AC:** a week task can carry `vision` and it survives load, save and merge; nothing else can; the effective and resolved link follow section 2.2; a week without the field is byte-identical to today.
 **Verify:** `npm test`. No visual change anywhere.

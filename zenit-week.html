@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-q1V1V3TMNk873sXUHL4UBXN8qb8cquIsDRWo6XcKB9c=';
+               'sha256-NorUXoqB+6u4LXuoXg6V5OQ4ir238y9qkk2HsrerZj4=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -6583,7 +6583,8 @@ tabChannel.onmessage = (e) => {
 // a tab that is not drawing the Vision has nothing to reconcile; a tab that is
 // merges it into the map it shows, through the same path as a Drive pull.
 async function onPeerVisionSaved(msg) {
-  if (!isVisionInView()) return;
+  // A tab drawing a week still keeps its lookup of the vision current.
+  if (!isVisionInView()) { await refreshVisionLookup().catch(() => {}); return; }
   if (msg.sig && msg.sig === _weekContentSig(weekData)) return;
   let remote = null;
   try { remote = await loadValueIDB(VISION_STORAGE_KEY); } catch { remote = null; }
@@ -7137,6 +7138,84 @@ async function loadVision() {
   return validateAndRepairVision(raw);
 }
 
+// ─── Vision link (week task -> vision intention) ──────────────────────────────
+// A week task may carry `vision`: a vision node id, or 'none' for "operations".
+// The two readers below are pure over the maps they are given, because they run
+// over weeks that are not in view. Spec: docs/specs/vision-link.md, 2.2.
+
+// The link a task lives under: its own `vision`, else the nearest ancestor
+// activity's, else null at the branch. 'none' is returned as 'none' so the caller
+// can tell "operations" from "no link". The visited set only guards a parent
+// cycle in a record that has not been through the validator.
+function effectiveVisionLink(node, byId) {
+  if (!node) return null;
+  // The walk starts at the node whatever its type: a legacy counter, like a day
+  // or tick leaf, has no link of its own and takes its parent's. Only an
+  // activity reads an own value, and only activities are walked through.
+  if (node.type === 'activity' && node.vision !== undefined) return node.vision;
+  const seen = new Set([node.id]);
+  for (let n = byId.get(node.parent); n && n.type === 'activity' && !seen.has(n.id); n = byId.get(n.parent)) {
+    if (n.vision !== undefined) return n.vision;
+    seen.add(n.id);
+  }
+  return null;
+}
+
+// The vision intention a task serves, or null: no link, 'none', a target that is
+// gone (never stripped, the id may be live in another week's world) or one that
+// is not an intention (a vision branch is not a target). A let-go or achieved
+// intention still resolves.
+function resolveVisionLink(node, byId, visionById) {
+  const link = effectiveVisionLink(node, byId);
+  if (!link || link === 'none' || !visionById) return null;
+  const target = visionById.get(link);
+  return target && target.type === 'activity' ? target : null;
+}
+
+// The vision's nodes by id, for code that runs while a week is in view and so
+// cannot read the vision from weekData. null until the first load. While the
+// Vision itself is in view the live record answers, so an edit is seen at once.
+let _visionLookupCache = null;
+let _visionLookupSeq = 0;
+
+function visionLookup() {
+  if (isVisionInView()) return new Map(weekData.nodes.map(n => [n.id, n]));
+  return _visionLookupCache;
+}
+
+function _setVisionLookup(record) {
+  _visionLookupSeq++;
+  _visionLookupCache = record ? new Map(record.nodes.map(n => [n.id, n])) : null;
+}
+
+// Re-read the vision from IndexedDB. A load that a newer save or clear overtook
+// while it was in flight is dropped, so a slow read never puts old nodes back.
+// The raw value is read here, not through loadVision, because loadVision turns a
+// failed read into an empty vision: that would wipe a good cache and make every
+// link look unlinked. A failed read keeps what is already known.
+async function refreshVisionLookup() {
+  const seq = ++_visionLookupSeq;
+  let raw;
+  try {
+    raw = await loadValueIDB(VISION_STORAGE_KEY);
+  } catch (e) {
+    console.warn('[zenit-week] Failed to refresh the vision lookup:', e);
+    return visionLookup();
+  }
+  const record = validateAndRepairVision(raw);
+  if (seq !== _visionLookupSeq) return visionLookup();
+  _visionLookupCache = new Map(record.nodes.map(n => [n.id, n]));
+  return visionLookup();
+}
+
+// The first load, after the first paint and off the startup path: opening a week
+// never waits for the vision. Until it lands, visionLookup() answers null.
+function startVisionLookupWhenIdle() {
+  const go = () => { refreshVisionLookup().catch(() => {}); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
+  else setTimeout(go, 3000);
+}
+
 // The vision twin of saveWeek. Strips week fields from the record in place
 // (createTask and friends write `done: false` and the like on every node they
 // make, and none of it may reach a vision node), stamps it, writes it, schedules
@@ -7156,6 +7235,7 @@ async function saveVision(data) {
     return false;
   }
   tabChannel.postMessage({ type: 'week-saved', wk: VISION_STORAGE_KEY, sig: _weekContentSig(persisted), origin: TAB_ID });
+  _setVisionLookup(persisted);
   bridgeNotifyVisionSaved(persisted);
   scheduleVisionSync();
   // As saveWeek does for the week: offer to clear the leftover examples.
@@ -7382,6 +7462,7 @@ async function mergeRemoteVision(remoteRaw) {
     merged.crdtVersion = Math.max(local.crdtVersion || 0, remote.crdtVersion || 0) + 1;
     try {
       await saveValueIDB(VISION_STORAGE_KEY, merged);
+      _setVisionLookup(merged);
     } catch (e) {
       console.error('[zenit-week] Failed to write merged vision to IndexedDB:', e);
     }
@@ -7867,6 +7948,7 @@ async function devResetApp() {
   // way in, but this must also refuse a console call on a production page.
   if (!devResetEnabled()) return;
 
+  _setVisionLookup(null);
   await deleteAppDatabase(3000);
   wipeLocalKeys('zenit-week');
   try { sessionStorage.clear(); } catch { /* private mode */ }
@@ -10741,6 +10823,7 @@ const SIGNOUT_PRESERVE_KEYS = new Set([
 ]);
 async function signOutAndClear() {
   await signOut();
+  _setVisionLookup(null);
 
   // No timeout: sign-out waits for the delete rather than reload over it.
   try {
@@ -14352,6 +14435,15 @@ function validateAndRepair(data) {
         !(n.type === 'activity' && typeof n.comments === 'string' && n.comments !== '')) {
       delete n.comments;
     }
+    // The vision link lives on an ordinary task only: a branch, the center, a
+    // counter and the managed leaves (day, tick) inherit through their parent.
+    // Shape only - 'none' or a well-formed id. Whether the target still exists
+    // is never asked here: other weeks hold the same id and are not in memory.
+    if (n.vision !== undefined &&
+        !(n.type === 'activity' && !n.dayChild && !n.tickChild &&
+          (n.vision === 'none' || isValidNodeId(n.vision)))) {
+      delete n.vision;
+    }
     // Coerce inbox flag to boolean
     if (n.inbox !== undefined) n.inbox = !!n.inbox;
     // Preserve dayChild/dayIndex - validate dayIndex is a valid weekday index or null
@@ -15095,6 +15187,8 @@ async function importAllData(file) {
       // Same reason as boot: entries must be in memory before the first week
       // opens, and the ones in memory now are the pre-import ones.
       await loadSchedule();
+      // The import replaced the vision record too; the lookup read the old one.
+      await refreshVisionLookup();
       updateSvgFilters();
       updateColorDots();
       applyTranslations();
@@ -33215,6 +33309,7 @@ window.addEventListener('load', async () => {
   scheduleCommentEditorPrefetch();
   initBridgeSettings();
   startBridgeWhenIdle();
+  startVisionLookupWhenIdle();
 
   if (_quietRestore && _quietRestore.hoveredNodeId && findNode(_quietRestore.hoveredNodeId)) {
     hoveredNodeId = _quietRestore.hoveredNodeId;

@@ -12,6 +12,7 @@ weekData = {
     { id, type, branch, label, parent, children,
       done, unplanned, dropped, priority, reusable, offX, offY, side, _editing,
       comments,              // activity only: one Markdown string in the fixed comment grammar
+      vision,                // week activity only (not a day or tick leaf): a vision node id or 'none'; effective link inherited from the parent (`effectiveVisionLink`); never on the Vision
       // tick leaves only:
       tickChild, tickIndex,  // one leaf per repetition of an `Nx` task, labelled 1..N; optional dayIndex
       // legacy counter nodes only (older weeks):

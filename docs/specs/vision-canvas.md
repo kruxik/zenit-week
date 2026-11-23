@@ -21,8 +21,8 @@ The week stays the only place where things get done. The Vision Canvas is a map 
 | # | Excluded | Why |
 |---|---|---|
 | 1 | Several canvases | A picker, a Drive file per canvas and a delete flow, before one canvas has been lived with. Branches as areas cover "one per area" now. |
-| 2 | Linking a week task to a vision node (`vision: nodeId`) | Near future, not v1. The agent reasons over both records first; the field comes when we know what the link should mean. |
-| 3 | Progress, percentages, "last served" rings | Progress is the week's job. Needs the link anyway. |
+| 2 | Linking a week task to a vision node (`vision: nodeId`) | Lifted by `docs/specs/vision-link.md`. Near future, not v1 at the time; the agent reasoned over both records first. |
+| 3 | Progress, percentages, "last served" rings | Lifted by `docs/specs/vision-link.md` (serving and starving, computed, never stored). Progress is the week's job. Needed the link anyway. |
 | 4 | A separate editor or layout engine | The renderer is reused whole. The Vision adds vocabulary, never a second map engine. |
 | 5 | Vision in Stats, Agenda, Transfer, Send to the Future | None of them has a meaning for an intention. The Vision is invisible to all four. |
 | 6 | A reading pane | Removed after review (2026-11-08). An intention's "why" is its ordinary comment: the comment indicator and the context-menu Comment item open the one comment editor, as on a week. |
@@ -58,7 +58,7 @@ Nodes carry the week's node shape with the fields below. Everything not listed h
 | 6 | `collapsed` | New, optional, layout only (`touchLayout`, section 3.5). Children are not drawn; the node carries a count badge. |
 | 7 | `offX`, `offY`, `side`, `_ts`, `_posTs` | As on a week. `mergeWeekData` handles them unchanged. |
 
-**Never on a vision node:** `done`, `doneAt`, `unplanned`, `unplannedAt`, `reusable`, `dayChild`, `dayIndex`, `tickChild`, `tickIndex`, `val`, `max`, `ticks`, `schedId`, `schedDate`, `_demo`.
+**Never on a vision node:** `done`, `doneAt`, `unplanned`, `unplannedAt`, `reusable`, `dayChild`, `dayIndex`, `tickChild`, `tickIndex`, `val`, `max`, `ticks`, `schedId`, `schedDate`, `vision` (the week-to-vision link lives on week tasks only; `stripVisionNode` removes it), `_demo`.
 
 **Invariants**
 
