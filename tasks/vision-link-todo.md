@@ -131,18 +131,35 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L5 - Serving on the Vision
 
-- [ ] T5.1 - `computeVisionServing(now = new Date())`: async; reads the vision (memory when in view, else `loadVision()`) and the weeks of the lookback (memory for the week in memory, else `loadWeekIDB`); returns `{ byId: Map(id -> { done4w, rollup4w, lastServedWeek, starving }), anyLink }`. Window: the current calendar week and the 3 before; lookback: 12 weeks, both anchored on today. A done leaf is a done node that `computeWeekStats` would count as a leaf (reuse its leaf test: extract it into a shared helper if it is inline; do not copy it). A week that fails to read logs and counts as empty.
-- [ ] T5.2 - Starving (section 4.2, rules 1 to 5), computed in the same pass: critical, open, `rollup4w === 0`, parent not starving, and at least one resolving link anywhere in the lookback.
-- [ ] T5.3 - Cache and invalidation: one cached result (`visionServing()` returns it or `null`); recompute (debounced) when the vision is saved or a week inside the lookback is saved (local save, Drive merge, peer tab); redraw the Vision only when it is in view and a number changed. Never stored in a record (boundary 3).
-- [ ] T5.4 - Sprite: add `icon-hourglass-empty` (Tabler outline, as the neighbouring symbols).
-- [ ] T5.5 - Starving badge: in the `rightIcons` row of `makeNodeGroup` beside the horizon badge, in the existing warning colour variable; same condition in the width measure. Not on let-go or achieved.
-- [ ] T5.6 - Serving line: `servingLineText(node)` appended as a last label line in `nodeDisplayLabel` exactly where `achievedDateText` is appended (so `computeLayout` measures it), drawn in the muted text colour. Shown only on a direct target of a link in the lookback or on a starving node; wording per section 5.2 row 2; never on let-go or achieved; never while editing the node.
-- [ ] T5.7 - i18n (with plural-safe wording in Czech): `vision.serving.thisWeek`, `.lastWeek`, `.weeksAgo`, `.lastServed`, `.nothing`; Help row from L4 gains the starving mark.
-- [ ] T5.8 - `tests/vision-serving.test.js` (spec section 8, row 4): `done4w`, `rollup4w`, `lastServedWeek` over a four-week fixture; tick and day leaves count one each; the window is anchored on an injected today, not on `currentWeekKey`; starving rules 1 to 5 each on and off, including "no link anywhere means no mark and no line"; a failing week read counts as empty.
-- [ ] T5.9 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T5.1 - `computeVisionServing(now = new Date())`: async; reads the vision (memory when in view, else `loadVision()`) and the weeks of the lookback (memory for the week in memory, else `loadWeekIDB`); returns `{ byId: Map(id -> { done4w, rollup4w, lastServedWeek, starving }), anyLink }`. Window: the current calendar week and the 3 before; lookback: 12 weeks, both anchored on today. A done leaf is a done node that `computeWeekStats` would count as a leaf (reuse its leaf test: extract it into a shared helper if it is inline; do not copy it). A week that fails to read logs and counts as empty.
+- [x] T5.2 - Starving (section 4.2, rules 1 to 5), computed in the same pass: critical, open, `rollup4w === 0`, parent not starving, and at least one resolving link anywhere in the lookback.
+- [x] T5.3 - Cache and invalidation: one cached result (`visionServing()` returns it or `null`); recompute (debounced) when the vision is saved or a week inside the lookback is saved (local save, Drive merge, peer tab); redraw the Vision only when it is in view and a number changed. Never stored in a record (boundary 3).
+- [x] T5.4 - Sprite: add `icon-hourglass-empty` (Tabler outline, as the neighbouring symbols).
+- [x] T5.5 - Starving badge: in the `rightIcons` row of `makeNodeGroup` beside the horizon badge, in the existing warning colour variable; same condition in the width measure. Not on let-go or achieved.
+- [x] T5.6 - Serving line: `servingLineText(node)` appended as a last label line in `nodeDisplayLabel` exactly where `achievedDateText` is appended (so `computeLayout` measures it), drawn in the muted text colour. Shown only on a direct target of a link in the lookback or on a starving node; wording per section 5.2 row 2; never on let-go or achieved; never while editing the node.
+- [x] T5.7 - i18n (with plural-safe wording in Czech): `vision.serving.thisWeek`, `.lastWeek`, `.weeksAgo`, `.lastServed`, `.nothing`; Help row from L4 gains the starving mark.
+- [x] T5.8 - `tests/vision-serving.test.js` (spec section 8, row 4): `done4w`, `rollup4w`, `lastServedWeek` over a four-week fixture; tick and day leaves count one each; the window is anchored on an injected today, not on `currentWeekKey`; starving rules 1 to 5 each on and off, including "no link anywhere means no mark and no line"; a failing week read counts as empty.
+- [x] T5.9 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** opening the Vision shows which critical intentions received nothing for 4 weeks and, on linked intentions, how much and when; a user with no links sees a Vision identical to today's.
 **Verify:** browser on localhost: link an anchor, add a sub-task, mark it done, open the Vision and read the line; clear the link and see it go; make a critical intention and check the mark appears only once another link exists.
+
+### L5 deviations and decisions
+
+- Hook sites: the serving is invalidated from the name memory's own hooks (`refreshNameMemoryWeek`, `refreshNameMemoryWeekFromIDB`, `resetNameMemory`) and from `_visionLookupChanged` (vision saved, merged, peer tab, cleared), no parallel hooks. Alternative: new calls at each save site. Cost: opening a week inside the lookback also schedules one debounced recompute (no redraw when nothing changed).
+- Nothing is kept fresh until the serving has been asked for once (the Vision opening, or a first compute); before that the hooks are no-ops. Debounce 400 ms.
+- The vision is read from `visionLookup()` (memory while in view, the cache otherwise) and from `loadVision()` only when the cache is null, so a failed vision refresh never blanks the marks.
+- Each entry carries one field beyond the four of the spec, `direct` (the serving line needs it); the result also carries `anchorWeek`, which `servingLineText` measures k against so the numbers and the wording agree.
+- `scanWeekVisionLinks(nodes, byId, visionById)` is the one per-week walk (done leaves with their intention, and every intention any task resolves to); L7 reuses it.
+- `isStatsLeaf(n, byId)` extracted from `computeWeekStats`; `weekKeyForDate(date)` extracted from `todayWeekKey`.
+- Serving line cases the spec leaves open: a direct target with nothing done in the window but served through its steps (rollup above zero) has no line, the count lives on the steps; a direct target with nothing done anywhere and not starving has no line. "nothing for 12+ weeks" only on a starving node.
+- Colours: the line uses `--text-secondary` (the muted `--text-muted` is unreadable on a branch tint); the badge uses `--accent-warning-text`. Czech wording avoids plurals that need 1/2-4/5+ forms ("hotovo", "před {k} týdny" with k at least 2).
+- No coachmark hint for the starving badge (a new hint is outside the slice).
+- L4 nit: `_visionLookupChanged` now repaints through `repaintMapLater()` (new): `scheduleRender()` for a visible canvas, a synchronous dirty flag for a hidden one. `renderIfVisible` now asks the extracted `mapCanvasHidden()`; `tests/map-dirty-tracking.test.js` passes unmodified.
+- In the width measure list the starving icon is placed before the horizon icon so the L4 regex in `tests/vision-link-ui.test.js` stays valid unmodified; the count is order-independent and the drawing order is horizon then starving.
+- Redraw after a recompute is skipped while a node is being edited; the commit repaints.
+- Open for the owner: a legacy counter leaf is counted by its `done` flag, while Stats counts it by `val` against `max` (old weeks only; the spec is silent).
+- Open for the owner: the line pairs the node's own `done4w` with `lastServedWeek`, which includes descendants, so an intention served this week only through a step can read "1 done · this week" for its own older task (literal to spec 5.2 row 2).
 
 ### CHECKPOINT 5 - reviewer passes (browser, numbers against a hand count) before L6
 
@@ -182,3 +199,7 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 **Verify:** `npm test`; baseline diff read line by line.
 
 ### CHECKPOINT 7 - reviewer passes; vision-review may start
+
+### L5 review round 2
+- Added tests: an ancestor served only through a descendant outside the window (lastServedWeek and line), and a dropped leaf under a linked anchor feeding nothing.
+- Left as is: the redraw-only-on-change test stays a source pin (the repaint path is not observable in the sandbox); take-back showing the mark after the 400 ms debounce; the updateNodeUI `.achieved-badge` skip (needed so a surgical repaint keeps the trophy's own ink); no-line wording for a direct target with nothing done awaits the owner.
