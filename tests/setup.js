@@ -132,7 +132,7 @@ const sandbox = {
     _mediaQueries: null, // set below
   },
   BroadcastChannel: class {
-    constructor() {}
+    constructor(name) { if (name === 'zenit-week-tabs') sandbox._tabChannel = this; }
     // Recorded so a test can read what a save told peer tabs.
     postMessage(m) { (sandbox._tabPosts ||= []).push(m); }
     close() {}
@@ -410,6 +410,7 @@ onTokensReceived = async (token) => {
   _cancelRefreshRetry();   // mirrors the real one - a token ends the retry loop
 };
 forcePushAllToDrive = () => {};
+const _realInitDriveSync = initDriveSync;
 initDriveSync = () => Promise.resolve();
 scheduleDriveSync = () => {};
 todayWeekKey = () => _todayWeekKeyOverride || currentWeekKey;
@@ -568,6 +569,9 @@ _state.resetSyncState = function() {
   lastSeenRemoteColorsHash = null;
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
+  visionHistorySyncedHash = null;
+  lastSeenRemoteVisionHistoryHash = null;
+  forgetVisionHistory();
   _changesPageToken = null;
   _undoRedoForcePush = new Set();
   _remoteOriginIds.clear();
@@ -622,6 +626,11 @@ _state.setUndoRedoForcePush = function(v) {
 _state.getAccessToken = () => googleAccessToken;
 _state.setAccessToken = (t) => { googleAccessToken = t; };
 _state.takeSnapshot = function() { return takeSnapshot(); };
+_state.realInitDriveSync = function(...a) { return _realInitDriveSync(...a); };
+_state.forgetDriveAccountCaches = function() { _forgetDriveAccountCaches(); };
+_state.setLastSeenRemoteVisionHistoryHash = function(v) { lastSeenRemoteVisionHistoryHash = v; };
+_state.getVisionHistoryGen = function() { return visionHistoryGen; };
+_state.startVisionHistoryWhenIdle = function() { return startVisionHistoryWhenIdle(); };
 _state.handleResetTokenMismatch = function(tok) { return _handleResetTokenMismatch(tok); };
 _state.getDriveFileMissKeys = function() { return [..._driveFileMissSince.keys()]; };
 _state.useRealIDB = function(v) {
@@ -634,6 +643,12 @@ _state.getScheduleSyncedHash = function() { return scheduleSyncedHash; };
 _state.getVisionSyncedHash = function() { return visionSyncedHash; };
 _state.setVisionSyncedHash = function(v) { visionSyncedHash = v; };
 _state.getLastSeenRemoteVisionHash = function() { return lastSeenRemoteVisionHash; };
+_state.getVisionHistorySyncedHash = function() { return visionHistorySyncedHash; };
+_state.setVisionHistorySyncedHash = function(v) { visionHistorySyncedHash = v; };
+_state.getLastSeenRemoteVisionHistoryHash = function() { return lastSeenRemoteVisionHistoryHash; };
+_state.getVisionHistory = function() { return visionHistory; };
+_state.setVisionHistory = function(v) { visionHistory = v; };
+_state.getVisionHistorySyncTimer = function() { return visionHistorySyncDebounceTimer; };
 _state.getDataRecords = function() { return DATA_RECORDS; };
 _state.getVisionSyncTimer = function() { return visionSyncDebounceTimer; };
 _state.clearVisionSyncTimer = function() {
@@ -813,6 +828,22 @@ export const {
   onPeerVisionSaved,
   syncVisionToDrive,
   syncVisionFromDrive,
+  // Vision history record
+  emptyVisionHistory,
+  validateAndRepairVisionHistory,
+  mergeVisionHistory,
+  visionHistoryContentHash,
+  visionHistoryReady,
+  loadVisionHistory,
+  saveVisionHistory,
+  forgetVisionHistory,
+  clearVisionHistory,
+  flushAllPendingSyncToDrive,
+  mergeRemoteVisionHistory,
+  onPeerVisionHistorySaved,
+  syncVisionHistoryToDrive,
+  syncVisionHistoryFromDrive,
+  horizonWindowDays,
   importCarriesRecord,
   isVisionInView,
   isWeekInMemory,
@@ -838,6 +869,7 @@ export const {
   applyExtendHorizon,
   extendHorizon,
   isHorizonDue,
+  canExtendHorizon,
   isGoalHorizon,
   canBeAchieved,
   horizonFilterKey,
@@ -1171,6 +1203,7 @@ export const {
   signOutAndClear,
   devResetApp,
   importAllData,
+  exportAllData,
   shouldRefitForExtentChange,
   mindmapContentExtent,
   fitMindmapView,

@@ -175,7 +175,10 @@ describe('horizon', () => {
 
   it('is refused on a week', async () => {
     await switchView('mindmap');
-    expect(setHorizon('work', 'year')).toBe(false);
+    // An activity and a value the Vision would accept, so only the week guard refuses.
+    _state.get().nodes.push({ id: 'wa', type: 'activity', branch: 'work', parent: 'work', label: 'wa', children: [], _ts: 1 });
+    expect(setHorizon('wa', '3m')).toBe(false);
+    expect(node('wa')).not.toHaveProperty('horizon');
   });
 });
 

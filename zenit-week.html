@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-5P+twZgm82iT7Do/+N+RV1+V1A8ODnsj42b8iv+sfCo=';
+               'sha256-LX56T4hoy3j8NzhXX2snk6bKjiUbDKExWOn055BVbHg=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -5788,7 +5788,7 @@ Or remove them later in Settings → Help.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.what">The Vision (V) is one mind map of where you want your life to go and why. Branches are life areas, nodes are intentions, and the comment is the reason. It has no days, repetitions or done: the week is where things get done.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.letGo">Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.achieved">Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.</div>
-        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - this year, in a few years or someday - is set from the context menu and shown as a badge on the node. Filter by it with the Horizon button or 1-4.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - within 3 months, within a year, in a few years or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock appears beside the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-5.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.collapse">Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.focus">Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.link">A week task can serve an intention: choose Vision link in its context menu. The task wears a telescope, and its sub-tasks serve the same intention. Choose Operations for work that serves none. On the Vision, a quiet line under a linked intention says how much was done for it in the last 4 weeks and when, and an hourglass marks a critical intention that received nothing in that time.</div>
@@ -6619,6 +6619,7 @@ tabChannel.onmessage = (e) => {
   if (msg.origin === TAB_ID) return;          // ignore our own echoes
   if (msg.type === 'week-saved') {
     if (msg.wk === VISION_STORAGE_KEY) onPeerVisionSaved(msg);
+    else if (msg.wk === VISION_HISTORY_KEY) onPeerVisionHistorySaved(msg);
     else onPeerWeekSaved(msg);
   }
 };
@@ -7075,6 +7076,11 @@ const VISION_HORIZONS = new Set(['3m', '12m', 'years', 'someday']);
 const LEGACY_HORIZON = 'year';
 // Days from horizonAt to "due", for the two horizons that are a window.
 const HORIZON_WINDOW_DAYS = { '3m': 92, '12m': 365 };
+// The window of a stored horizon, 0 for any other value. Own keys only: a stored
+// string named like an Object member ('constructor', 'toString') is not a window.
+function horizonWindowDays(horizon) {
+  return Object.hasOwn(HORIZON_WINDOW_DAYS, horizon) ? HORIZON_WINDOW_DAYS[horizon] : 0;
+}
 // Whether a stored horizon value makes its intention a goal: the four values and
 // the legacy one. Any other string (written by a newer build) is inert - it is
 // kept in the record and read as no horizon. The one place that says it.
@@ -7214,6 +7220,322 @@ async function loadVision() {
   return validateAndRepairVision(raw);
 }
 
+// ─── Vision history (the review record) ───────────────────────────────────────
+// A second record beside the vision, NOT week-shaped: the snapshots of finished
+// reviews, when the last one finished, and the walk-through in progress. It
+// lives in the `misc` store under `vision-history` and syncs as its own Drive
+// file; it follows the vision's storage and sync line for line, and merges by
+// its own three rules instead of the week CRDT. Spec: docs/specs/vision-review.md,
+// 3.1 (state, S1 to S3) and 4 (snapshots, P1 to P4).
+const VISION_HISTORY_KEY = 'vision-history';
+// The six answers a walk-through stores per intention. An unknown word drops
+// that key only: a decision this build cannot read is no decision.
+const REVIEW_DECISIONS = new Set(['keep', 'edit', 'letgo', 'achieved', 'extend', 'horizon']);
+
+function emptyVisionHistory() {
+  return { snapshots: [], lastReviewAt: null, current: null };
+}
+
+// A string `Date` can read. Dates in this record are ISO strings and are only
+// ever compared as instants, never reformatted.
+// Only the ISO 8601 shape: Date.parse also reads "March 5, 2026" or "1", and what
+// else it reads differs between engines, so two browsers would disagree on
+// whether a snapshot is kept.
+// A time of day always names its zone, with a colon in an offset (a bare time is
+// read as local, so two devices would order it differently), and the day must
+// exist (V8 rolls 2026-02-30 to 2 March, other engines refuse it).
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+function isIsoDateString(v) {
+  if (typeof v !== 'string') return false;
+  const m = ISO_DATE_RE.exec(v);
+  if (!m || !Number.isFinite(Date.parse(v))) return false;
+  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return day.getUTCFullYear() === +m[1] && day.getUTCMonth() === +m[2] - 1 && day.getUTCDate() === +m[3];
+}
+
+function _isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+// A snapshot is kept whole or not at all (P3): it needs a string id, a valid
+// `at` and a node array, and nothing inside it is repaired, stripped or
+// rewritten. `kind` is kept as stored, an unknown word included, so a build that
+// writes a new kind is not undone by one that does not know it; `extra` likewise.
+function _isKeepableSnapshot(s) {
+  return _isPlainObject(s) && typeof s.id === 'string' && s.id !== ''
+    && isIsoDateString(s.at) && Array.isArray(s.vision);
+}
+
+function _repairReviewCurrent(c) {
+  if (!_isPlainObject(c)) return null;
+  if (typeof c.id !== 'string' || c.id === '') return null;
+  if (!isIsoDateString(c.startedAt) || !Number.isFinite(c.updatedAt)) return null;
+  if (!_isPlainObject(c.decisions)) return null;
+  const decisions = {};
+  for (const [id, word] of Object.entries(c.decisions)) {
+    if (isValidNodeId(id) && REVIEW_DECISIONS.has(word)) decisions[id] = word;
+  }
+  return { ...c, decisions };
+}
+
+// Fields this build does not know ride along at the top level, as on the vision.
+// `__proto__` is skipped: it would set a prototype, not a field.
+function validateAndRepairVisionHistory(raw) {
+  const out = emptyVisionHistory();
+  if (!_isPlainObject(raw)) return out;
+  for (const k of Object.keys(raw)) {
+    if (k === '__proto__' || k === 'savedAt' || Object.hasOwn(out, k)) continue;
+    out[k] = raw[k];
+  }
+  const seen = new Set();
+  out.snapshots = [];
+  for (const s of Array.isArray(raw.snapshots) ? raw.snapshots : []) {
+    if (!_isKeepableSnapshot(s) || seen.has(s.id)) continue;
+    seen.add(s.id);
+    out.snapshots.push(s);
+  }
+  out.lastReviewAt = isIsoDateString(raw.lastReviewAt) ? raw.lastReviewAt : null;
+  out.current = _repairReviewCurrent(raw.current);
+  if (Number.isFinite(raw.savedAt)) out.savedAt = raw.savedAt;
+  return out;
+}
+
+// The later of two ISO dates; a missing one loses. A tie keeps the first.
+function _laterIso(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const d = Date.parse(b) - Date.parse(a);
+  return d > 0 || (d === 0 && b < a) ? b : a;
+}
+
+// Same id on both sides: the walk-through continued on two devices. Decisions
+// are united; where both decided the same intention the side that touched its
+// walk-through last wins, and a tie goes to the smaller word so the result does
+// not depend on which side is "local". The earlier start is kept.
+function _mergeSameReview(l, r) {
+  const tie = l.updatedAt === r.updatedAt;
+  const hi = tie ? (JSON.stringify(l) <= JSON.stringify(r) ? l : r) : (l.updatedAt > r.updatedAt ? l : r);
+  const lo = hi === l ? r : l;
+  const decisions = { ...lo.decisions };
+  for (const [id, word] of Object.entries(hi.decisions)) {
+    const other = Object.hasOwn(lo.decisions, id) ? lo.decisions[id] : undefined;
+    decisions[id] = tie && other !== undefined && other < word ? other : word;
+  }
+  return {
+    ...lo, ...hi,
+    startedAt: Date.parse(l.startedAt) <= Date.parse(r.startedAt) ? l.startedAt : r.startedAt,
+    updatedAt: Math.max(l.updatedAt, r.updatedAt),
+    decisions,
+  };
+}
+
+// S3. A walk-through ends on one device by `current` going null and
+// `lastReviewAt` moving; the null side wins only when that finish is later than
+// the other side's start, otherwise the other side began a newer walk and keeps it.
+function _mergeReviewCurrent(lc, rc, lLast, rLast) {
+  if (!lc && !rc) return null;
+  if (lc && rc) {
+    if (lc.id === rc.id) return _mergeSameReview(lc, rc);
+    if (lc.updatedAt !== rc.updatedAt) return lc.updatedAt > rc.updatedAt ? lc : rc;
+    return lc.id > rc.id ? lc : rc;
+  }
+  const kept = lc || rc;
+  const nullSideLast = lc ? rLast : lLast;
+  return nullSideLast && Date.parse(nullSideLast) > Date.parse(kept.startedAt) ? null : kept;
+}
+
+// The three merge rules, both arguments already through the validator. S1: the
+// union of snapshots by id, ordered by `at`; a snapshot is immutable, so when
+// both sides hold an id the local copy stays. S2: the later `lastReviewAt`.
+// S3: see _mergeReviewCurrent. An unknown top-level field held by one side
+// rides along; held by both with different values, the smaller canonical JSON
+// wins, so the result does not depend on which side is local (two devices that
+// each keep their own value would otherwise upload in turns forever). Ties on
+// `at` order by id for the same reason.
+function mergeVisionHistory(local, remote) {
+  const l = validateAndRepairVisionHistory(local);
+  const r = validateAndRepairVisionHistory(remote);
+  const byId = new Map();
+  for (const s of l.snapshots) byId.set(s.id, s);
+  for (const s of r.snapshots) if (!byId.has(s.id)) byId.set(s.id, s);
+  const snapshots = [...byId.values()].sort((a, b) =>
+    Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const out = {};
+  for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+    if (k === 'savedAt' || Object.hasOwn(emptyVisionHistory(), k)) continue;
+    const inL = Object.hasOwn(l, k), inR = Object.hasOwn(r, k);
+    if (inL && inR) {
+      const a = _canonicalJson(l[k]), b = _canonicalJson(r[k]);
+      out[k] = a <= b ? l[k] : r[k];
+    } else out[k] = inL ? l[k] : r[k];
+  }
+  out.snapshots = snapshots;
+  out.lastReviewAt = _laterIso(l.lastReviewAt, r.lastReviewAt);
+  out.current = _mergeReviewCurrent(l.current, r.current, l.lastReviewAt, r.lastReviewAt);
+  return out;
+}
+
+// Sorted keys all the way down: two devices holding the same snapshots must hash
+// alike whatever order a JSON round trip left the keys in.
+function _canonicalJson(v) {
+  if (Array.isArray(v)) return '[' + v.map(_canonicalJson).join(',') + ']';
+  if (v && typeof v === 'object') {
+    return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined)
+      .map(k => JSON.stringify(k) + ':' + _canonicalJson(v[k])).join(',') + '}';
+  }
+  return JSON.stringify(v);
+}
+
+// The content signature, the analogue of weekContentHash: everything but
+// `savedAt` (stamped afresh on every write and merge, so it would be churn),
+// snapshots sorted by id because their order is derived, not content.
+function visionHistoryContentHash(data) {
+  const h = validateAndRepairVisionHistory(data);
+  delete h.savedAt;
+  h.snapshots = [...h.snapshots].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return fnv1a32(_canonicalJson(h));
+}
+
+// The in-memory copy: null until the first load lands (or a reset dropped it),
+// the record itself afterwards, so a reader can tell "not loaded yet" from "no
+// reviews yet". Kept current by saveVisionHistory and by every merge.
+let visionHistory = null;
+function visionHistoryReady() { return visionHistory !== null; }
+
+// A failed read leaves the copy null and answers null: an empty record put in
+// its place could be saved over a good one. A merge or save that landed while
+// the read was in flight already made the copy current; it is not replaced.
+async function loadVisionHistory() {
+  const gen = visionHistoryGen;
+  let raw;
+  try {
+    raw = await loadValueIDB(VISION_HISTORY_KEY);
+  } catch (e) {
+    console.warn('[zenit-week] Failed to load vision history from IndexedDB:', e);
+    return visionHistory;
+  }
+  // A wipe (reset, import, sign-out) that ran while the read was in flight made
+  // what was read obsolete: assigning it would bring the pre-wipe record back.
+  if (gen !== visionHistoryGen) return visionHistory;
+  if (visionHistory === null) visionHistory = validateAndRepairVisionHistory(raw);
+  return visionHistory;
+}
+
+// Import, reset and sign-out replace the data underneath: forget the copy and
+// any push owed for it, then (where the page stays) load again.
+let visionHistoryGen = 0;
+function forgetVisionHistory() {
+  visionHistory = null;
+  visionHistoryGen++;
+  if (visionHistorySyncDebounceTimer) {
+    clearTimeout(visionHistorySyncDebounceTimer);
+    visionHistorySyncDebounceTimer = null;
+  }
+}
+
+// The vision twin of saveVision, minus the map machinery: stamps, writes,
+// tells peer tabs and the agent, schedules the Drive push. Returns whether the
+// write landed; a failure is logged and never taken for a week failure. Under
+// the record's own lock so a save and a merge never interleave their writes.
+function saveVisionHistory(data) {
+  return withWeekLock(VISION_HISTORY_KEY, async () => {
+    const persisted = { ...data, savedAt: Date.now() };
+    try {
+      await saveValueIDB(VISION_HISTORY_KEY, persisted);
+    } catch (e) {
+      console.warn('[zenit-week] Failed to save vision history to IndexedDB:', e);
+      return false;
+    }
+    visionHistory = persisted;
+    _announceVisionHistory(persisted);
+    scheduleVisionHistorySync();
+    return true;
+  });
+}
+
+// Peer tabs hear a save or a merge that changed the disk, as for a week. The
+// signature is the content hash, so a tab already holding it stops the echo.
+function _announceVisionHistory(record) {
+  tabChannel.postMessage({ type: 'week-saved', wk: VISION_HISTORY_KEY, sig: String(visionHistoryContentHash(record)), origin: TAB_ID });
+  bridgeNotifyVisionHistorySaved(record);
+}
+
+// The one way a remote history (another device via Drive, or a peer tab via the
+// shared IndexedDB) reaches this device. Reconciles what is in memory with what
+// is on disk first (two tabs can overwrite each other's save), merges the remote
+// into that, writes when the disk lacks something, and keeps the copy current.
+// Resolves to 'unchanged', 'merged' or 'error', with the merged record.
+function mergeRemoteVisionHistory(remoteRaw) {
+  const remote = validateAndRepairVisionHistory(remoteRaw);
+  return withWeekLock(VISION_HISTORY_KEY, async () => {
+    let stored;
+    try {
+      stored = validateAndRepairVisionHistory(await loadValueIDB(VISION_HISTORY_KEY));
+    } catch (e) {
+      console.warn('[zenit-week] Failed to read vision history for a merge:', e);
+      return { outcome: 'error', merged: null };
+    }
+    const mem = visionHistory || stored;
+    const local = mem === stored ? stored : mergeVisionHistory(mem, stored);
+    const merged = mergeVisionHistory(local, remote);
+    const mergedHash = visionHistoryContentHash(merged);
+    const diskChanged = mergedHash !== visionHistoryContentHash(stored);
+    const memChanged = mergedHash !== visionHistoryContentHash(mem);
+    if (diskChanged) {
+      merged.savedAt = Date.now();
+      try {
+        await saveValueIDB(VISION_HISTORY_KEY, merged);
+      } catch (e) {
+        console.error('[zenit-week] Failed to write merged vision history to IndexedDB:', e);
+        // The disk never got it: keep what was learned in memory (the next merge
+        // writes it) but claim nothing, so no hash is recorded as synced.
+        visionHistory = merged;
+        return { outcome: 'error', merged: null };
+      }
+    } else if (stored.savedAt !== undefined) {
+      merged.savedAt = stored.savedAt;
+    }
+    visionHistory = merged;
+    // The merge holds something the remote lacks: Drive must learn it.
+    if (mergedHash !== visionHistoryContentHash(remote)) scheduleVisionHistorySync();
+    if (diskChanged) tabChannel.postMessage({ type: 'week-saved', wk: VISION_HISTORY_KEY, sig: String(mergedHash), origin: TAB_ID });
+    if (diskChanged || memChanged) bridgeNotifyVisionHistorySaved(merged);
+    return { outcome: diskChanged || memChanged ? 'merged' : 'unchanged', merged };
+  });
+}
+
+// Reset and import replace the record underneath every tab. The delete runs under
+// the record's lock (so a merge already in flight cannot write its pre-wipe copy
+// back after it), the copy and the owed push are dropped, and peer tabs are told
+// to drop theirs. `remove` is false where the caller already wrote the new record.
+async function clearVisionHistory(remove) {
+  await withWeekLock(VISION_HISTORY_KEY, async () => {
+    if (remove) {
+      try { await deleteValueIDB(VISION_HISTORY_KEY); }
+      catch (e) { console.error('[zenit-week] Failed to clear vision history:', e); }
+    }
+    forgetVisionHistory();
+    tabChannel.postMessage({ type: 'week-saved', wk: VISION_HISTORY_KEY, cleared: true, origin: TAB_ID });
+  });
+}
+
+// A peer tab saved the history. Its write is already in the shared IndexedDB;
+// merge it into this tab's copy, through the same path as a Drive pull.
+async function onPeerVisionHistorySaved(msg) {
+  // A wipe elsewhere (reset, import): the copy here is obsolete, and merging it
+  // back into the disk would resurrect what the wipe discarded.
+  if (msg.cleared) {
+    await withWeekLock(VISION_HISTORY_KEY, async () => { forgetVisionHistory(); });
+    await loadVisionHistory();
+    return;
+  }
+  if (msg.sig && visionHistory && msg.sig === String(visionHistoryContentHash(visionHistory))) return;
+  let remote = null;
+  try { remote = await loadValueIDB(VISION_HISTORY_KEY); } catch { remote = null; }
+  if (!remote) return;
+  await mergeRemoteVisionHistory(remote);
+}
+
 // ─── Vision link (week task -> vision intention) ──────────────────────────────
 // A week task may carry `vision`: a vision node id, or 'none' for "operations".
 // The two readers below are pure over the maps they are given, because they run
@@ -7318,6 +7640,15 @@ async function refreshVisionLookup() {
 // never waits for the vision. Until it lands, visionLookup() answers null.
 function startVisionLookupWhenIdle() {
   const go = () => { refreshVisionLookup().catch(() => {}); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
+  else setTimeout(go, 3000);
+}
+
+// The review history loads the same way, after the week and off the startup
+// path: nothing opens or paints on it, and until it lands visionHistoryReady()
+// says so.
+function startVisionHistoryWhenIdle() {
+  const go = () => { loadVisionHistory().catch(() => {}); };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
   else setTimeout(go, 3000);
 }
@@ -8395,6 +8726,7 @@ async function devResetApp() {
   if (!devResetEnabled()) return;
 
   _setVisionLookup(null);
+  forgetVisionHistory();
   await deleteAppDatabase(3000);
   wipeLocalKeys('zenit-week');
   try { sessionStorage.clear(); } catch { /* private mode */ }
@@ -9352,6 +9684,17 @@ const DATA_RECORDS = [
     // Same policy as the schedule: a vision that will retry on its next change
     // must not make a healthy week sync look broken.
     push: async () => { await syncVisionToDrive(); return true; },
+  },
+  {
+    idbKey: VISION_HISTORY_KEY,
+    exportKey: 'zenit-week-vision-history',
+    sanitize: raw => validateAndRepairVisionHistory(raw),
+    importDefault: null,
+    // An export from before the review existed says nothing about it, so an
+    // import of one leaves this device's history exactly where it was.
+    keepWhenAbsentOnImport: true,
+    // Same policy as the vision: never reports failure.
+    push: async () => { await syncVisionHistoryToDrive(); return true; },
   },
   {
     idbKey: COLORS_STORAGE_KEY,
@@ -10456,6 +10799,9 @@ let lastSeenRemoteScheduleHash = null; // Drive appProperty contentHash the poll
 let visionSyncDebounceTimer = null;
 let visionSyncedHash = null;
 let lastSeenRemoteVisionHash = null; // Drive appProperty contentHash the poll last reconciled for the vision
+let visionHistorySyncDebounceTimer = null;
+let visionHistorySyncedHash = null;
+let lastSeenRemoteVisionHistoryHash = null; // Drive appProperty contentHash the poll last reconciled for the review history
 let lastSeenRemoteColorsHash = null; // Drive appProperty contentHash the poll last reconciled for colors (may be a legacy raw-JSON hash; same decoupling as lastSeenRemoteHash for weeks)
 let tokenRenewalTimer = null;
 let _tokenReceivedAt = 0;         // epoch ms when current access token was obtained
@@ -11208,6 +11554,7 @@ async function signOut() {
   if (colorsSyncDebounceTimer)  { clearTimeout(colorsSyncDebounceTimer);   colorsSyncDebounceTimer = null; }
   if (scheduleSyncDebounceTimer) { clearTimeout(scheduleSyncDebounceTimer); scheduleSyncDebounceTimer = null; }
   if (visionSyncDebounceTimer)   { clearTimeout(visionSyncDebounceTimer);   visionSyncDebounceTimer = null; }
+  if (visionHistorySyncDebounceTimer) { clearTimeout(visionHistorySyncDebounceTimer); visionHistorySyncDebounceTimer = null; }
 
   // Flush pending uploads BEFORE tearing down auth so no edits are lost
   if (googleAccessToken) {
@@ -11249,6 +11596,8 @@ function _forgetDriveAccountCaches() {
   lastSeenRemoteScheduleHash = null;
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
+  visionHistorySyncedHash = null;
+  lastSeenRemoteVisionHistoryHash = null;
   clearDriveFileIds();
   lastSyncedHash.clear();
   lastSeenRemoteHash.clear();
@@ -11275,6 +11624,7 @@ const SIGNOUT_PRESERVE_KEYS = new Set([
 async function signOutAndClear() {
   await signOut();
   _setVisionLookup(null);
+  forgetVisionHistory();
 
   // No timeout: sign-out waits for the delete rather than reload over it.
   try {
@@ -12185,6 +12535,9 @@ async function initDriveSync(onShownWeekReady = () => {}) {
     // waits for it, and a schedule that fails to pull must not delay the week.
     syncScheduleFromDrive().then(() => syncScheduleToDrive(), () => {});
     syncVisionFromDrive().then(() => syncVisionToDrive(), () => {});
+    // An append-only record must not be uploaded over a Drive file it failed to read:
+    // after a failed pull the next poll or save pulls again, and only then pushes.
+    syncVisionHistoryFromDrive().then(r => { if (r !== 'error') return syncVisionHistoryToDrive(); }, () => {});
     const endColors = traceSpan('drive:colors-pull');
     colorsPull.then(() => endColors(), () => endColors('failed'));
     const endList = traceSpan('drive:list-weeks');
@@ -12477,6 +12830,8 @@ async function forcePushAllToDrive() {
   lastSeenRemoteScheduleHash = null;
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
+  visionHistorySyncedHash = null;
+  lastSeenRemoteVisionHistoryHash = null;
 
   setSyncStatus('syncing', 'sync.msg.uploadingImport');
 
@@ -12950,6 +13305,66 @@ async function syncVisionFromDrive() {
   }
 }
 
+// The review history's Drive file, the vision's twin: one file in
+// appDataFolder, the content hash and savedAt in appProperties, the self-echo
+// guard on visionHistorySyncedHash, failures logged by the helper and never
+// shown as a week sync failure. Shared with the vision: driveUploadMultipart
+// and getDriveFileId already take the key and derive the file name from it
+// (`zenit-week-vision-history.json`); the rest is its own because the merge is.
+async function syncVisionHistoryToDrive() {
+  if (!googleAccessToken) return;
+  const stored = await loadValueIDB(VISION_HISTORY_KEY);
+  if (!stored) return;
+  const json = JSON.stringify(stored);
+  const hash = visionHistoryContentHash(stored);
+  if (visionHistorySyncedHash === hash) return;
+  const savedAt = stored.savedAt ?? 0;
+  const result = await driveUploadMultipart(VISION_HISTORY_KEY, json,
+    { savedAt: String(savedAt), contentHash: String(hash) },
+    { maxRetries: 3, forgetOn404: true, label: 'syncVisionHistoryToDrive' });
+  if (result === 'ok') visionHistorySyncedHash = hash;
+}
+
+// Pulls the history file and merges it in. Resolves to 'absent', 'unchanged',
+// 'merged' or 'error'; failures are logged here and never thrown.
+async function syncVisionHistoryFromDrive() {
+  if (!googleAccessToken) return 'error';
+  try {
+    const fileId = await getDriveFileId(VISION_HISTORY_KEY);
+    const resp = await authFetch(
+      `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`
+    );
+    if (resp.status === 401) return 'error';
+    if (resp.status === 404) { forgetDriveFileId(VISION_HISTORY_KEY); return 'absent'; }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const remoteJson = await resp.text();
+    if (!remoteJson.trim()) return 'absent';
+
+    const rawRemote = JSON.parse(remoteJson);
+    const remoteHash = visionHistoryContentHash(rawRemote);
+    const { outcome, merged } = await mergeRemoteVisionHistory(rawRemote);
+    if (outcome === 'error') return outcome;
+    // Same bookkeeping as the vision: a merge that added nothing the file lacks
+    // is synced; one that taught us something leaves the hash for the next
+    // upload to carry back.
+    if (merged && visionHistoryContentHash(merged) === remoteHash) visionHistorySyncedHash = remoteHash;
+    else visionHistorySyncedHash = null;
+    return outcome;
+  } catch (err) {
+    console.error('[Drive] syncVisionHistoryFromDrive error:', err);
+    return 'error';
+  }
+}
+
+function scheduleVisionHistorySync() {
+  if (!googleAccessToken) return;
+  if (visionHistorySyncDebounceTimer) clearTimeout(visionHistorySyncDebounceTimer);
+  visionHistorySyncDebounceTimer = setTimeout(() => {
+    visionHistorySyncDebounceTimer = null;
+    syncVisionHistoryToDrive();
+  }, 10000);
+}
+
 function scheduleVisionSync() {
   if (!googleAccessToken) return;
   if (visionSyncDebounceTimer) clearTimeout(visionSyncDebounceTimer);
@@ -13047,6 +13462,27 @@ async function pollDriveMeta(wKey) {
       console.error('[Drive] vision poll error:', err);
     }
 
+    // The review history, contained the same way and for the same reason.
+    try {
+      const historyId = driveFileIdCache.get(VISION_HISTORY_KEY);
+      if (historyId) {
+        const hResp = await authFetch(
+          `https://www.googleapis.com/drive/v3/files/${historyId}?fields=appProperties`
+        );
+        if (hResp.ok) {
+          const { appProperties: hProps } = await hResp.json();
+          const remoteHistoryHash = hProps?.contentHash;
+          if (remoteHistoryHash &&
+              remoteHistoryHash !== String(visionHistorySyncedHash) &&
+              remoteHistoryHash !== lastSeenRemoteVisionHistoryHash) {
+            if (await syncVisionHistoryFromDrive() !== 'error') lastSeenRemoteVisionHistoryHash = remoteHistoryHash;
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Drive] vision history poll error:', err);
+    }
+
     // Week file hash check for the current week ±1. At week boundaries the user
     // works with two weeks intensively (prev+current early week, current+next
     // late week); keeping the neighbours fresh in IDB means switching weeks shows
@@ -13091,7 +13527,7 @@ function _wKeyForDriveFileName(name) {
   const m = /^zenit-week-(.+)\.json$/.exec(name || '');
   if (!m) return null;
   const key = m[1];
-  if (key === 'colors' || key === 'schedule' || key === VISION_STORAGE_KEY) return key;
+  if (key === 'colors' || key === 'schedule' || key === VISION_STORAGE_KEY || key === VISION_HISTORY_KEY) return key;
   return /^\d{4}-\d{2}$/.test(key) ? key : null;
 }
 
@@ -13167,6 +13603,10 @@ async function pollDriveChanges(_wKey) {
           if (remoteHash !== visionSyncedHash && remoteHash !== lastSeenRemoteVisionHash) {
             if (await syncVisionFromDrive() !== 'deferred') lastSeenRemoteVisionHash = remoteHash;
           }
+        } else if (k === VISION_HISTORY_KEY) {
+          if (remoteHash !== String(visionHistorySyncedHash) && remoteHash !== lastSeenRemoteVisionHistoryHash) {
+            if (await syncVisionHistoryFromDrive() !== 'error') lastSeenRemoteVisionHistoryHash = remoteHash;
+          }
         } else if (remoteHash !== String(lastSyncedHash.get(k)) &&
                    remoteHash !== lastSeenRemoteHash.get(k)) {
           // The change payload already carries the file id - seed the cache so
@@ -13212,6 +13652,7 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   try {
     for (const wk of await listWeekKeysIDB()) await deleteWeekIDB(wk);
     for (const rec of DATA_RECORDS) await deleteValueIDB(rec.idbKey);
+    await clearVisionHistory(true);
     await deleteValueIDB('zenit-week-import-pending');
   } catch (e) {
     console.error('[Drive] reset: failed to clear local IndexedDB:', e);
@@ -13228,6 +13669,8 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   lastSeenRemoteScheduleHash = null;
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
+  visionHistorySyncedHash = null;
+  lastSeenRemoteVisionHistoryHash = null;
   _remoteOriginIds.clear();
   // The undo stack describes data that no longer exists; replaying it would
   // write the discarded content straight back.
@@ -13241,6 +13684,8 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   // so the in-memory copy still holds the discarded data. The schedule was
   // discarded the same way, and the copy in memory is just as stale.
   await loadSchedule();
+  // Nothing renders from the history yet, so the load stays off this path.
+  loadVisionHistory().catch(() => {});
   await loadAndRender(currentWeekKey);
   if (returnToVision) await switchView('vision');
   startNameMemoryWhenIdle();
@@ -13341,7 +13786,7 @@ let currentViewLevel = 'full'; // 'full' | 'pebbles' | 'rocks'
 // or V) steps one level deeper; any level change starts it again at 0.
 let pebblesExtraDepth = 0;
 let activeDayFilter = null;   // null | 0–6 | 'unscheduled'
-// The Vision's filter: null | 'year' | 'years' | 'someday' | 'none'. Its own
+// The Vision's filter: null | '3m' | '12m' | 'year' (legacy) | 'years' | 'someday' | 'none'. Its own
 // state, so a week's day filter and the Vision's horizon never clear each other.
 let activeHorizonFilter = null;
 
@@ -15707,6 +16152,8 @@ async function importAllData(file) {
       await loadSchedule();
       // The import replaced the vision record too; the lookup read the old one.
       await refreshVisionLookup();
+      await clearVisionHistory(false);
+      await loadVisionHistory();
       // Same for the name memory: it indexed the old weeks, 'none' answers
       // included. Dropped now, rebuilt after the import is painted.
       resetNameMemory();
@@ -17495,7 +17942,7 @@ function applyHorizon(id, horizon) {
 // never invents one). `now` is injected so a test owns the clock.
 function isHorizonDue(node, now = Date.now()) {
   if (!node || node.type !== 'activity' || node.dropped || node.achieved === true) return false;
-  const days = HORIZON_WINDOW_DAYS[node.horizon];
+  const days = horizonWindowDays(node.horizon);
   if (!days || typeof node.horizonAt !== 'string') return false;
   const at = Date.parse(node.horizonAt);
   return Number.isFinite(at) && now > at + days * 86400000;
@@ -17506,7 +17953,7 @@ function isHorizonDue(node, now = Date.now()) {
 // its own can be extended; the body takes no snapshot and saves nothing.
 function canExtendHorizon(node) {
   return !!node && node.type === 'activity' && !node.dropped && node.achieved !== true
-    && !!HORIZON_WINDOW_DAYS[node.horizon];
+    && horizonWindowDays(node.horizon) > 0;
 }
 
 function applyExtendHorizon(id) {
@@ -18268,7 +18715,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     const blockW = lines.reduce((max, l) => Math.max(max, measureText(l, fontSize, fontWeight)), 0);
     const leftW  = hasPriorityIcon ? badgeSize : 0;
     const rightW = rightIcons.length ? rightIcons.length * badgeSize + (rightIcons.length - 1) * badgeGap : 0;
-    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][horizon?][starving?][anchor?][gap][edge]:
+    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][achieved?][horizon?][legacy?][due?][starving?][anchor?][gap][edge]:
     // every gap between edge, icon and text is the same `gap` - padX when the text
     // sets the width, wider and still even when the minimum width wins.
     const gaps = 2 + (hasPriorityIcon ? 1 : 0) + (rightIcons.length ? 1 : 0);
@@ -30348,6 +30795,7 @@ function _takePendingSyncWeeks() {
   if (colorsSyncDebounceTimer) { clearTimeout(colorsSyncDebounceTimer); colorsSyncDebounceTimer = null; }
   if (scheduleSyncDebounceTimer) { clearTimeout(scheduleSyncDebounceTimer); scheduleSyncDebounceTimer = null; }
   if (visionSyncDebounceTimer)   { clearTimeout(visionSyncDebounceTimer);   visionSyncDebounceTimer = null; }
+  if (visionHistorySyncDebounceTimer) { clearTimeout(visionHistorySyncDebounceTimer); visionHistorySyncDebounceTimer = null; }
   return pendingWeeks;
 }
 
@@ -30372,6 +30820,7 @@ function flushAllPendingSyncToDrive() {
   syncColorsToDrive();
   syncScheduleToDrive();
   syncVisionToDrive();
+  syncVisionHistoryToDrive();
 }
 
 // Flush pending sync when tab hides; pull + restart poll on tab restore
@@ -32222,6 +32671,11 @@ function bridgeNotifyWeekSaved(wk, data) {
 function bridgeNotifyVisionSaved(data) {
   bridgeNotifyWeekSaved(VISION_STORAGE_KEY, data);
 }
+
+// The review history's change hook. Nothing on the agent side reads the record
+// yet; the call sites (save, merge) are in place so that filling this in is the
+// only change that surface needs.
+function bridgeNotifyVisionHistorySaved(_data) {}
 
 function bridgeNotifyView() {
   _bridgeSend({ type: 'event', event: 'view', wk: currentWeekKey });
@@ -34533,6 +34987,7 @@ window.addEventListener('load', async () => {
   initBridgeSettings();
   startBridgeWhenIdle();
   startVisionLookupWhenIdle();
+  startVisionHistoryWhenIdle();
   startNameMemoryWhenIdle();
 
   if (_quietRestore && _quietRestore.hoveredNodeId && findNode(_quietRestore.hoveredNodeId)) {

@@ -6,7 +6,7 @@ import {
   extendHorizon, applyExtendHorizon, isHorizonDue, isGoalHorizon, horizonFilterKey,
   horizonFilterMatchSet, effectiveHorizon, canBeAchieved, visionHorizonIcon,
   visionLegacyMark, visionDueIcon, showContextMenu, createTask, setStatus, stripVisionNode,
-  validateAndRepairVision,
+  validateAndRepairVision, canExtendHorizon,
 } from './setup.js';
 
 // Rolling horizons (vision-review spec part A): 3m and 12m are windows that start
@@ -157,6 +157,16 @@ describe('due (H3, H4)', () => {
     Object.assign(node('p'), { horizon: '3m', horizonAt: iso(Date.now() - 400 * DAY) });
     expect(isHorizonDue(node('p'))).toBe(true);
     expect(isHorizonDue(node('k1'))).toBe(false);
+  });
+});
+
+describe('a stored horizon named like an Object member', () => {
+  it('is no window: never due, never extendable', () => {
+    for (const horizon of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+      const n = { type: 'activity', horizon, horizonAt: '2000-01-01T00:00:00.000Z' };
+      expect(isHorizonDue(n, NOW)).toBe(false);
+      expect(canExtendHorizon(n)).toBe(false);
+    }
   });
 });
 
