@@ -47,9 +47,10 @@ function elementStub() {
     value: '',
     textContent: '',
     innerHTML: '',
-    setAttribute: () => {},
-    removeAttribute: () => {},
-    getAttribute: () => null,
+    // Attributes are kept so a test can read one back (the Vision tab's aria-label).
+    setAttribute(k, v) { (this._attrs ||= {})[k] = String(v); },
+    removeAttribute(k) { if (this._attrs) delete this._attrs[k]; },
+    getAttribute(k) { return this._attrs && k in this._attrs ? this._attrs[k] : null; },
     // Children are recorded (and kept in order) so a test can read the rows a
     // list was built from; nothing else reads them.
     children: [],
@@ -866,6 +867,9 @@ export const {
   discardVisionReview,
   visionReviewMenuState,
   visionDotReason,
+  visionReviewState,
+  visionReviewDue,
+  visionReviewReason,
   syncCenterReviewDot,
   centerReviewDotRadius,
   readVisionOpened,
@@ -988,6 +992,7 @@ export const {
   projectVision,
   commentHasUnsafeLink,
   bridgeNotifyWeekSaved,
+  bridgeNotifyVisionHistorySaved,
   // Shared action bodies (agent bridge phase a)
   createTask,
   insertChildTask,

@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-52fsVBBWstkIOOWwFaUHkLlHHzvH6NSEPC266WlbKvk=';
+               'sha256-yLSgDjLE+ycsxfjeeAFLBJc/Tb9lwSiQtJPLpvJTlkY=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -14488,6 +14488,9 @@ const TRANSLATIONS = {
     'bridge.toast.set_branch_color': 'Recolored branch {label}',
     'bridge.toast.delete_branch': 'Deleted branch {label}',
     'bridge.toast.set_horizon':   '{label} set to {horizon}',
+    'bridge.toast.extend_horizon': '{label}: horizon extended',
+    'bridge.toast.start_vision_review': 'Started the review of the Vision',
+    'bridge.toast.confirm_intention': '{label}: kept in the review',
     'bridge.toast.undo':          'Undid {what}',
     'bridge.toast.redo':          'Redid {what}',
     'bridge.status.done':         'marked done',
@@ -15119,6 +15122,9 @@ const TRANSLATIONS = {
     'bridge.toast.set_branch_color': 'Větev {label} přebarvena',
     'bridge.toast.delete_branch': 'Smazána větev {label}',
     'bridge.toast.set_horizon':   '{label} má horizont {horizon}',
+    'bridge.toast.extend_horizon': '{label}: horizont prodloužen',
+    'bridge.toast.start_vision_review': 'Průchod vizí začal',
+    'bridge.toast.confirm_intention': '{label}: ponecháno v průchodu',
     'bridge.toast.undo':          'Vráceno zpět: {what}',
     'bridge.toast.redo':          'Zopakováno: {what}',
     'bridge.status.done':         'hotovo',
@@ -32961,10 +32967,16 @@ function bridgeNotifyVisionSaved(data) {
   bridgeNotifyWeekSaved(VISION_STORAGE_KEY, data);
 }
 
-// The review history's change hook. Nothing on the agent side reads the record
-// yet; the call sites (save, merge) are in place so that filling this in is the
-// only change that surface needs.
-function bridgeNotifyVisionHistorySaved(_data) {}
+// The review history's change hook: a save or a merge that changed it tells the
+// server, which maps the event to zenit://vision/review. Deduplicated by the
+// record's content hash (which ignores `savedAt`), so a no-op save stays silent.
+function bridgeNotifyVisionHistorySaved(data) {
+  if (!_readyBridgeConns().length) return;
+  const sig = String(visionHistoryContentHash(data));
+  if (_bridgeLastSig.get(VISION_HISTORY_KEY) === sig) return;
+  _bridgeLastSig.set(VISION_HISTORY_KEY, sig);
+  _bridgeSend({ type: 'event', event: 'week-saved', wk: VISION_HISTORY_KEY, sig });
+}
 
 function bridgeNotifyView() {
   _bridgeSend({ type: 'event', event: 'view', wk: currentWeekKey });
@@ -33086,6 +33098,10 @@ function _bridgeSyncWrite(tool, def, args) {
   const ctx = def.check(args);
   if (ctx.noop) return ctx.result;
   const redoBefore = activeUndoPair().redo.slice();
+  // A write on an intention the walk-through still has to ask about is also its
+  // answer (spec 6, row 6). Read before the write: a let-go leaves the order.
+  const decision = def.review && isVisionInView() ? def.review(ctx) : null;
+  const answers = !!decision && visionReviewActive() && visionReviewPending().includes(ctx.id);
   takeSnapshot();
   const summary = t(`bridge.toast.${tool}`, ctx.toast || {});
   _labelTopSnapshot(summary);
@@ -33099,6 +33115,9 @@ function _bridgeSyncWrite(tool, def, args) {
   saveMapRecord();
   renderIfVisible();
   if (currentView === 'agenda') renderAgenda();
+  // The save may already have stored it (the bar's own step, let go or achieved:
+  // refreshReviewBar); the one function records it once.
+  if (answers && !Object.hasOwn(visionHistory.current?.decisions || {}, ctx.id)) recordReviewDecision(ctx.id, decision);
   _bridgeAnnounce(summary, out && out.pulse);
   return out ? out.result : null;
 }
@@ -33394,25 +33413,29 @@ function _bridgeMoved(id) {
 
 // ── Vision projection (vision spec, section 6.1) ──
 // Pure over a vision record. Collapse, positions and stamps never leave the page.
-function projectVision(record) {
+// A snapshot is projected the same way with `{ colors, at }`: its own palette,
+// and the moment it was taken as "now" for `due`; `served` is a live number and
+// is null there.
+function projectVision(record, opts = {}) {
   const nodes = (record && Array.isArray(record.nodes)) ? record.nodes : [];
   const byId = new Map(nodes.map(n => [n.id, n]));
+  const colors = opts.colors || BRANCH_COLORS;
   return {
     branches: nodes.filter(n => n.type === 'branch').map(b => ({
       id: b.id,
       label: b.label,
-      color: BRANCH_COLORS[b.id]?.main || null,
-      intentions: (b.children || []).map(id => byId.get(id)).filter(isProjectedTask).map(n => projectIntention(n, byId)),
+      color: colors[b.id]?.main || null,
+      intentions: (b.children || []).map(id => byId.get(id)).filter(isProjectedTask).map(n => projectIntention(n, byId, opts)),
     })),
   };
 }
 
-function projectIntention(n, byId = nodeMap) {
+function projectIntention(n, byId = nodeMap, opts = {}) {
   const kids = (n.children || []).map(id => byId.get(id)).filter(isProjectedTask);
   // What the done work of the last weeks gave it, from the serving cache (never
   // from the record): null while no computation has landed or the node is newer
-  // than it.
-  const served = visionServing()?.byId.get(n.id);
+  // than it, and always null in a snapshot.
+  const served = opts.at === undefined ? visionServing()?.byId.get(n.id) : null;
   return {
     id: n.id,
     label: n.label || '',
@@ -33421,7 +33444,7 @@ function projectIntention(n, byId = nodeMap) {
     // no horizon. `due` is the window (3m, 12m) having passed.
     horizon: isGoalHorizon(n.horizon) ? n.horizon : null,
     horizonAt: isGoalHorizon(n.horizon) && typeof n.horizonAt === 'string' ? n.horizonAt : null,
-    due: isHorizonDue(n),
+    due: isHorizonDue(n, opts.at === undefined ? Date.now() : opts.at),
     letGo: !!n.dropped,
     letGoAt: n.droppedAt || null,
     achieved: !!n.achieved,
@@ -33430,7 +33453,7 @@ function projectIntention(n, byId = nodeMap) {
     served: served
       ? { done4w: served.done4w, rollup4w: served.rollup4w, lastServedWeek: served.lastServedWeek, starving: served.starving }
       : null,
-    children: kids.map(c => projectIntention(c, byId)),
+    children: kids.map(c => projectIntention(c, byId, opts)),
   };
 }
 
@@ -33485,6 +33508,31 @@ const BRIDGE_TOOLS = {
     run: async () => {
       await settleVisionServing();
       return projectVision(isVisionInView() ? weekData : await loadVision());
+    },
+  },
+  read_vision_review: {
+    read: true, args: [],
+    // What the walk-through would still ask (spec docs/specs/vision-review.md,
+    // 6): read from the live vision or the stored one, never opens anything.
+    // The serving is settled first, so `starving` is not empty-handed.
+    run: async () => {
+      await settleVisionServing();
+      return visionReviewState();
+    },
+  },
+  read_vision_snapshot: {
+    read: true, args: ['id'],
+    // A stored snapshot through the vision projection: its own palette, `served`
+    // null (a live number), `due` as of the moment it was taken.
+    async run({ id }) {
+      if (typeof id !== 'string' || !id) throw _bridgeBad('id must be a snapshot id from zenit://vision/review');
+      if (!visionHistoryReady()) await loadVisionHistory();
+      const snap = (visionHistory ? visionHistory.snapshots : []).find(sn => sn.id === id);
+      if (!snap) throw new BridgeError('not_found', `no snapshot ${id}`);
+      return {
+        id: snap.id, at: snap.at, kind: snap.kind, counts: snap.counts || {},
+        ...projectVision({ nodes: snap.vision }, { colors: snap.colors || {}, at: Date.parse(snap.at) }),
+      };
     },
   },
   vision_activity: {
@@ -33601,6 +33649,44 @@ const BRIDGE_TOOLS = {
     },
   },
 
+  start_vision_review: {
+    async: true, args: [],
+    // The menu item's own path: opens the Vision, then starts the walk-through or
+    // resumes the paused one. Starting takes no vision undo entry. It answers
+    // with the resource of read_vision_review. No tool finishes or discards a
+    // review (spec 9, row 6): that stays with the user.
+    async run() {
+      if (!isVisionInView()) await switchView('vision');
+      await settleVisionServing();
+      if (!visionHistoryReady()) await loadVisionHistory();
+      if (!visionHistoryReady()) throw new BridgeError('not_ready', 'the review history has not loaded yet; retry in a moment');
+      if (!visionReviewOrder(weekData).length) throw new BridgeError('wrong_type', 'there is no open intention to review: every intention is let go or achieved, or the Vision is empty');
+      if (!startVisionReview()) throw new BridgeError('not_ready', 'the review could not start; retry in a moment');
+      _bridgeAnnounce(t('bridge.toast.start_vision_review'));
+      return visionReviewState();
+    },
+  },
+
+  confirm_intention: {
+    async: true, resolve: true, args: ['id'],
+    // The user kept an intention as it is, in conversation: stores `keep` for it
+    // in the walk-through in progress (the Keep button's own function) and the
+    // bar moves on. Writes nothing to the vision, so no undo entry; the agent
+    // toast says it was the agent that stored it.
+    async run({ id }) {
+      if (!isVisionInView()) {
+        _bridgeNode(id);
+        throw new BridgeError('wrong_type', 'confirm_intention is a Vision action; call open_vision first');
+      }
+      const node = _bridgeTask(id);
+      if (!visionReviewActive()) throw new BridgeError('wrong_type', 'no review is in progress; the user starts one, or you call start_vision_review at their request');
+      if (!visionReviewPending().includes(node.id)) throw new BridgeError('wrong_type', `${id} is not an open intention still waiting for an answer in this review`);
+      _bridgeAnnounce(t('bridge.toast.confirm_intention', { label: node.label }), [node.id]);
+      recordReviewDecision(node.id, 'keep');
+      return visionReviewState();
+    },
+  },
+
   show_task: {
     async: true, args: ['id', 'week'],
     // "Show me": opens whichever record holds the node (this week, the Vision,
@@ -33622,6 +33708,7 @@ const BRIDGE_TOOLS = {
 
   set_horizon: {
     args: ['id', 'horizon'],
+    review: () => 'horizon',
     check(a) {
       if (!isVisionInView()) {
         _bridgeNode(a.id);
@@ -33638,6 +33725,28 @@ const BRIDGE_TOOLS = {
     },
     apply({ id, horizon }) {
       applyHorizon(id, horizon);
+      return { result: _bridgeProjected(id), pulse: [id] };
+    },
+  },
+
+  extend_horizon: {
+    args: ['id'],
+    review: () => 'extend',
+    // Restamps the window of a goal with a 3m or 12m of its own (H6), the review's
+    // Extend button: the one write that restamps a value that did not change.
+    check(a) {
+      if (!isVisionInView()) {
+        _bridgeNode(a.id);
+        throw new BridgeError('wrong_type', 'horizon is a Vision field; call open_vision to extend one');
+      }
+      const node = _bridgeTask(a.id);
+      if (!canExtendHorizon(node)) {
+        throw new BridgeError('wrong_type', 'only an open intention with a 3m or 12m horizon of its own can be extended; an inherited horizon, years, someday, a let-go or an achieved one cannot');
+      }
+      return { id: node.id, toast: { label: node.label } };
+    },
+    apply({ id }) {
+      applyExtendHorizon(id);
       return { result: _bridgeProjected(id), pulse: [id] };
     },
   },
@@ -33680,6 +33789,7 @@ const BRIDGE_TOOLS = {
 
   rename_task: {
     args: ['id', 'label'],
+    review: () => 'edit',
     check(a) {
       const node = _bridgeTask(a.id);
       const label = _bridgeLabel(a.label);
@@ -33727,6 +33837,7 @@ const BRIDGE_TOOLS = {
 
   set_status: {
     args: ['id', 'status'],
+    review: ctx => ({ dropped: 'letgo', achieved: 'achieved' }[ctx.status] || null),
     check(a) {
       const node = _bridgeTask(a.id);
       const allowed = ['done', 'undone', 'dropped', 'achieved', 'unplanned', 'planned'];
@@ -34063,6 +34174,8 @@ const BRIDGE_INSTRUCTIONS = [
   'To restructure, move a task with move_task (under another task, or to a branch, at an index): it keeps the id, status, days, ticks, comments and sub-tasks. Never delete and re-add a task to move it.',
   'To recolor a branch, call set_branch_color: it keeps the id, and a week branch color is shared by every week holding that id. Never delete and re-add a branch to change its color.',
   'To learn what the user finished (the last task done, what got done today), read the done group of zenit://agenda/{day}: one row per task or tick the user closed, oldest first, each with its doneAt. Do not sort the week by doneAt: a parent closed by its children rolling up carries a doneAt of its own but was not closed by the user.',
+  'The Vision has a quarterly review the user walks through, intention by intention. Read zenit://vision/review to see what it still asks (pending, in order, each with a reason), whether one is due or in progress, and the snapshots it stored (zenit://vision/snapshot/{id} reads one, as the Vision stood then).',
+  'Talk the user through the review and never decide for them: start_vision_review only when they ask, confirm_intention only for an intention they said to keep, and set_status, rename_task, set_horizon or extend_horizon only on their word. Finishing or discarding a review is theirs, in the app.',
   'A week task may be linked to a Vision intention (add_task vision, set_vision_link; a task\'s "vision" in a week read shows its link). Link what the user plans when it clearly serves one; never invent a link the user would not recognise. vision_activity lists what was done for an intention over the last weeks, and an intention\'s "served" says what it received lately.',
   'When the user asks to see something ("show me"), call show_task with its id: it brings the browser forward, opens the right week or the Vision and pulses the item.',
   'Days are ISO weekdays: 1 = Monday ... 7 = Sunday. A label ending in "Nx" (e.g. "Pushups 10x") makes N ticks recorded with tick_task; days and Nx do not combine.',
@@ -34121,6 +34234,12 @@ const BRIDGE_TOOL_DOCS = [
     _bObj({ id: _bs.id, priority: _bs.priority }, ['id', 'priority']), { ..._bWrite, idempotentHint: true }],
   ['set_vision_link', 'Link a week task to the Vision intention it serves (its sub-tasks inherit the link), mark it as operations with "none", or drop its own value with "clear". Week only. Link only what the user plans when it clearly serves an intention; never invent a link the user would not recognise. Same value is a no-op.',
     _bObj({ id: _bs.id, vision: { type: 'string', description: 'An intention id from zenit://vision, "none" (operations, no link) or "clear" (drop the task\'s own link, it inherits again)' } }, ['id', 'vision']), { ..._bWrite, idempotentHint: true }],
+  ['start_vision_review', 'Start the quarterly review of the Vision in the app, or continue the paused one, as the user would from the center node\'s menu: opens the Vision and shows the first question. Call it only when the user asks. Returns what the review still asks (as zenit://vision/review). Fails with wrong_type when no intention is open. You never finish or discard a review: the user does, in the app.',
+    _bObj(), _bWrite],
+  ['confirm_intention', 'Record that the user keeps an intention as it is, in the review in progress: stores "keep" for it and moves the review on. Only for an intention the user said to keep, in conversation; never decide for them. Writes nothing to the Vision. wrong_type when no review is in progress or the intention is not open and still waiting for an answer. Returns what the review still asks.',
+    _bObj({ id: { type: 'string', description: 'The intention id, from the pending list of zenit://vision/review' } }, ['id']), _bWrite],
+  ['extend_horizon', 'Give a goal a fresh window, as the review\'s Extend does: restamps the 3m or 12m the intention holds itself from now. Vision only; only on the user\'s word. wrong_type on an intention with no 3m or 12m of its own. In a review it counts as the answer for that intention.',
+    _bObj({ id: _bs.id }, ['id']), _bWrite],
   ['set_horizon', 'Set when an intention is meant to happen: within 3 months (3m), within a year (12m), in a few years (years), someday, or none. Vision only. Same value is a no-op. The old value year is read but never set. A 3m or 12m is a window from the moment it was set.',
     _bObj({ id: _bs.id, horizon: { type: 'string', enum: ['3m', '12m', 'years', 'someday', 'none'] } }, ['id', 'horizon']), { ..._bWrite, idempotentHint: true }],
   ['set_days', 'Replace the weekdays of a task. Empty array removes all days. Days remove Nx ticks.',
@@ -34170,6 +34289,9 @@ const BRIDGE_RESOURCE_DOCS = [
   { name: 'week', uriTemplate: 'zenit://week/{week}', description: 'Any stored week (YYYY-WW).', tool: 'read_week', args: { week: 'week' } },
   { name: 'schedule', uri: 'zenit://schedule', description: 'Dated and repeating entries (the Later tab).', tool: 'read_schedule' },
   { name: 'vision', uri: 'zenit://vision', description: 'The Vision: life areas (branches) and intentions with priority, horizon, let-go state, what each received lately (served) and comments (the why). Read it before proposing a week.', tool: 'read_vision' },
+  { name: 'vision-review', uri: 'zenit://vision/review', description: 'What the Vision review still asks: whether one is due or in progress, when the last was finished, the intentions still pending in the order the user is asked (id, label, area, reason: due, legacy-horizon, starving or open) and the stored snapshots. Read it to talk the user through a review; it opens nothing.', tool: 'read_vision_review' },
+  // `week` is the server's one-segment pass-through kind (`current` means no argument), so a published 1.2.0 server routes this too.
+  { name: 'vision-snapshot', uriTemplate: 'zenit://vision/snapshot/{id}', description: 'The Vision as it stood when a review snapshot was taken (id from zenit://vision/review), projected like zenit://vision with its own colors, plus at, kind and counts. served is null; due is as of that moment.', tool: 'read_vision_snapshot', args: { id: 'week' } },
   { name: 'agenda', uriTemplate: 'zenit://agenda/{day}', description: 'Agenda of the week in view for ISO day 1-7. Its done group is the day\'s log of what the user finished, oldest first.', tool: 'read_agenda', args: { day: 'day' } },
   { name: 'apps', uri: 'zenit://apps', description: 'The Zenit Week apps (production, dev copies) with a tab connected now: app name, paired, week in view, visible, focused. Pass one of the names as "app".', hook: 'apps' },
 ];
@@ -34740,11 +34862,20 @@ function reviewStepCase(node) {
   return 'ordinary';
 }
 
+// Why an intention is asked about, in one word: the bar's hint and the agent's
+// pending list both read it (`legacy-horizon`, `due`, `starving`, or plain `open`).
+function visionReviewReason(node) {
+  const kind = reviewStepCase(node);
+  if (kind === 'legacy') return 'legacy-horizon';
+  if (kind === 'due') return 'due';
+  const entry = visionServing()?.byId.get(node.id);
+  return entry && entry.starving ? 'starving' : 'open';
+}
+
 function reviewStepHint(node, kind) {
   if (kind === 'legacy') return t('review.hint.legacy');
   if (kind === 'due') return t(node.horizon === '12m' ? 'review.hint.due12m' : 'review.hint.due3m');
-  const entry = visionServing()?.byId.get(node.id);
-  return entry && entry.starving ? t('review.hint.starving') : '';
+  return visionReviewReason(node) === 'starving' ? t('review.hint.starving') : '';
 }
 
 // The intention under review was deleted on the map while the bar was up: no
@@ -35000,6 +35131,32 @@ function visionReviewMenuState() {
     discard: ready && visionReviewActive() && !_reviewBarOn };
 }
 
+// What the walk-through would still ask, as the agent reads it (spec 6, row 3):
+// the order in its own order whether or not a walk is in progress, minus what
+// holds a decision. The vision is the live one on the Vision, else the cached or
+// stored one; nothing is opened. `branch` is the area's label.
+async function visionReviewState() {
+  const record = visionReviewRecord() || await loadVision();
+  if (!visionHistoryReady()) await loadVisionHistory();
+  const h = visionHistory || emptyVisionHistory();
+  const nodes = record && Array.isArray(record.nodes) ? record.nodes : [];
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const pending = visionReviewPending(record);
+  const decided = h.current ? Object.keys(h.current.decisions).length : 0;
+  return {
+    lastReviewAt: h.lastReviewAt || null,
+    due: visionReviewDue(h, nodes),
+    inProgress: !!h.current,
+    total: decided + pending.length,
+    decided,
+    pending: pending.map(id => {
+      const n = byId.get(id);
+      return { id, label: n.label || '', branch: byId.get(n.branch)?.label || '', reason: visionReviewReason(n) };
+    }),
+    snapshots: h.snapshots.map(sn => ({ id: sn.id, at: sn.at, kind: sn.kind, counts: sn.counts || {} })),
+  };
+}
+
 // After a history merge (Drive, a peer tab) or a wipe: the bar follows the state.
 // A review finished or discarded elsewhere hides it; one advanced elsewhere moves
 // it. The closing dialog is only ever shown by the device that finished.
@@ -35037,6 +35194,21 @@ function noteVisionOpened() {
   try { localStorage.setItem(VISION_OPENED_KEY, new Date().toISOString()); } catch (_) { /* private mode */ }
 }
 
+// Whether a review is due (spec 5, reason 1), the dot's rule and the agent's
+// `due`: `lastReviewAt` older than 91 days, or none, at least 5 open intentions
+// and the oldest `_ts` among the nodes older than 91 days. Needs an open
+// intention at all. `now` is injected for tests.
+function visionReviewDue(h, nodes, now = Date.now()) {
+  const openCount = visionReviewOrder({ nodes }).length;
+  if (!openCount || !h) return false;
+  const day = 86400000;
+  const last = h.lastReviewAt ? Date.parse(h.lastReviewAt) : NaN;
+  if (Number.isFinite(last)) return now - last > VISION_REVIEW_DUE_DAYS * day;
+  let oldest = Infinity;
+  for (const n of nodes) if (Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
+  return openCount >= VISION_REVIEW_DUE_OPEN_MIN && now - oldest > VISION_REVIEW_DUE_DAYS * day;
+}
+
 // Why the dot shows: 'paused', 'due', 'unopened' or null, in that order of
 // precedence. Null while the history or the vision is not loaded (never a
 // guess), and for a vision with no intention. `now` is injected for tests.
@@ -35050,15 +35222,7 @@ function visionDotReason(now = Date.now()) {
   const day = 86400000;
   let oldest = Infinity;
   for (const n of nodes) if (Number.isFinite(n._ts) && n._ts < oldest) oldest = n._ts;
-  const last = h.lastReviewAt ? Date.parse(h.lastReviewAt) : NaN;
-  const openCount = visionReviewOrder({ nodes }).length;
-  if (openCount) {
-    if (Number.isFinite(last)) {
-      if (now - last > VISION_REVIEW_DUE_DAYS * day) return 'due';
-    } else if (openCount >= VISION_REVIEW_DUE_OPEN_MIN && now - oldest > VISION_REVIEW_DUE_DAYS * day) {
-      return 'due';
-    }
-  }
+  if (visionReviewDue(h, nodes, now)) return 'due';
   // A device that never recorded an open has no stamp to age: it counts as
   // unopened only once the vision itself is older than the window.
   // Looking at the Vision now is an open, whatever the stamp says (a tab left

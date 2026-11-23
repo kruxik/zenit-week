@@ -254,8 +254,10 @@ describe('the dot on the tab and the center node', () => {
     expect(refreshVisionDot()).toBe('due');
     expect(btn().classList.contains('has-review-dot')).toBe(true);
     expect(btn().title).toBe('Time for a review of the vision');
+    expect(btn().getAttribute('aria-label')).toBe('Vision: Time for a review of the vision');
     setLanguage('cs');
     expect(btn().title).toBe('Je čas projít vizi');
+    expect(btn().getAttribute('aria-label')).toBe('Vize: Je čas projít vizi');
     setLanguage('en');
     await saveVisionHistory(hist({ lastReviewAt: iso(Date.now() - 5 * DAY) }));
     expect(btn().classList.contains('has-review-dot')).toBe(false);
@@ -337,5 +339,36 @@ describe('where the dot is refreshed', () => {
     expect(btn().classList.contains('has-review-dot')).toBe(true);
     _setVisionLookup({ nodes: [vb('nvb1')], tombstones: [], crdtVersion: 1 });
     expect(btn().classList.contains('has-review-dot')).toBe(false);
+  });
+});
+
+describe('the per-device open stamp and the wipes', () => {
+  const withReload = async (fn, extra = {}) => {
+    const loc = sb.location;
+    const saved = { hostname: loc.hostname, protocol: loc.protocol, reload: loc.reload };
+    Object.assign(loc, { reload() {}, ...extra });
+    try { await fn(); } finally { Object.assign(loc, saved); }
+  };
+
+  it('the dev reset wipes every zenit-week key and the sign-out keeps only its own list, which does not hold the stamp', () => {
+    const html = readFileSync(new URL('../zenit-week.html', import.meta.url), 'utf8');
+    const reset = html.slice(html.indexOf('async function devResetApp'), html.indexOf('// TODO: remove after 2026-07-28'));
+    expect(reset).toContain("wipeLocalKeys('zenit-week')");
+    const keep = html.slice(html.indexOf('const SIGNOUT_PRESERVE_KEYS'), html.indexOf('async function signOutAndClear'));
+    expect(keep).not.toContain('VISION_OPENED_KEY');
+    expect(keep).not.toContain('vision-opened');
+    // Opening the Vision is the only writer: nothing in the wipe path puts it back.
+    const writers = html.split('\n').filter(l => l.includes('VISION_OPENED_KEY') && /setItem/.test(l));
+    expect(writers).toHaveLength(1);
+  });
+
+  // Last: the sign-out deletes the database, which the next test's setup would wait on.
+  it('sign-out and clear takes the stamp with the other zenit-week keys, and keeps the preferences', async () => {
+    setOpened(Date.now());
+    sb.localStorage.setItem('zenit-week-lang', 'cs');
+    await withReload(() => sb.signOutAndClear());
+    expect(sb.localStorage.getItem(KEY)).toBeNull();
+    expect(readVisionOpened()).toBeNull();
+    expect(sb.localStorage.getItem('zenit-week-lang')).toBe('cs');
   });
 });

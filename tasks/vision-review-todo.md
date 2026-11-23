@@ -206,20 +206,36 @@ New tests: `tests/vision-horizons.test.js` (24), plus in `tests/agent-bridge.tes
 
 ## R6 - Agent surface
 
-- [ ] T6.1 - `read_vision_review` (resource `zenit://vision/review`, in `READ_TOOLS`): `{ lastReviewAt, due, inProgress, total, decided, pending: [{ id, label, branch, reason }], snapshots: [{ id, at, kind, counts }] }`; `pending` in walk order whether or not one is in progress; `reason` is `due`, `legacy-horizon`, `starving` or `open` (the bar's hint logic, shared).
-- [ ] T6.2 - `start_vision_review`: opens the Vision and calls `startVisionReview()`; returns row 1's resource.
-- [ ] T6.3 - `confirm_intention`: `id`; `recordReviewDecision(id, 'keep')`; `wrong_type` when no walk-through is in progress or the node is not an open pending intention.
-- [ ] T6.4 - Existing writes during a walk-through: `set_status dropped` / `achieved`, `rename_task`, `set_horizon` on a pending intention store `letgo` / `achieved` / `edit` / `horizon` through `recordReviewDecision` and advance the bar; outside a walk-through unchanged.
-- [ ] T6.5 - `extend_horizon`: `id`; `applyExtendHorizon`; stores `extend` in a walk-through; `wrong_type` without an own `3m` / `12m`.
-- [ ] T6.6 - `read_vision_snapshot` (resource `zenit://vision/snapshot/{id}`): the snapshot through `projectVision`, with `at` and `kind`; `not_found` for an unknown id.
-- [ ] T6.7 - Finish happens in the app when the last pending intention is decided, whoever decided; no tool finishes or discards.
-- [ ] T6.8 - Resource change notifications: a history save notifies `zenit://vision/review` (the `urisForVisionSaved` sibling in `mcp/core.js`).
-- [ ] T6.9 - `mcp/core.js`, `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_RESOURCE_DOCS`, `BRIDGE_INSTRUCTIONS`, `mcp/README.md` (the two sentences of section 6 row 10), `docs/specs/agent-bridge.md`; `npm run mcp:baseline`, diff read. **Never `npm run mcp:publish`.**
-- [ ] T6.10 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6.
-- [ ] T6.11 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T6.1 - `read_vision_review` (resource `zenit://vision/review`, in `READ_TOOLS`): `{ lastReviewAt, due, inProgress, total, decided, pending: [{ id, label, branch, reason }], snapshots: [{ id, at, kind, counts }] }`; `pending` in walk order whether or not one is in progress; `reason` is `due`, `legacy-horizon`, `starving` or `open` (the bar's hint logic, shared).
+- [x] T6.2 - `start_vision_review`: opens the Vision and calls `startVisionReview()`; returns row 1's resource.
+- [x] T6.3 - `confirm_intention`: `id`; `recordReviewDecision(id, 'keep')`; `wrong_type` when no walk-through is in progress or the node is not an open pending intention.
+- [x] T6.4 - Existing writes during a walk-through: `set_status dropped` / `achieved`, `rename_task`, `set_horizon` on a pending intention store `letgo` / `achieved` / `edit` / `horizon` through `recordReviewDecision` and advance the bar; outside a walk-through unchanged.
+- [x] T6.5 - `extend_horizon`: `id`; `applyExtendHorizon`; stores `extend` in a walk-through; `wrong_type` without an own `3m` / `12m`.
+- [x] T6.6 - `read_vision_snapshot` (resource `zenit://vision/snapshot/{id}`): the snapshot through `projectVision`, with `at` and `kind`; `not_found` for an unknown id.
+- [x] T6.7 - Finish happens in the app when the last pending intention is decided, whoever decided; no tool finishes or discards.
+- [x] T6.8 - Resource change notifications: a history save notifies `zenit://vision/review` (the `urisForVisionSaved` sibling in `mcp/core.js`).
+- [x] T6.9 - `mcp/core.js`, `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_RESOURCE_DOCS`, `BRIDGE_INSTRUCTIONS`, `mcp/README.md` (the two sentences of section 6 row 10), `docs/specs/agent-bridge.md`; `npm run mcp:baseline`, diff read. **Never `npm run mcp:publish`.**
+- [x] T6.10 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6.
+- [x] T6.11 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** an agent can read what the review still asks, start it, confirm an intention the user confirmed in conversation, and read a snapshot; it cannot finish, discard or decide on its own.
 **Verify:** `npm test`; baseline diff read line by line.
+
+### R6 deviations and decisions
+
+- Carried over from R5: (1) spec section 5 gains the sentence that a discard does not touch `lastReviewAt`, so a due review stays due; section 10 row 15 records it (alternative: a discard counts as a review for the dot). (2) `tests/vision-review-dot.test.js` asserts the tab's `aria-label` in both languages; `tests/setup.js` stub elements now keep attributes (`setAttribute` / `getAttribute` / `removeAttribute`), no other assertion changed. (3) The stamp `zenit-week-vision-opened` is NOT surviving in code: `signOutAndClear` and `devResetApp` both go through `wipeLocalKeys` over every `zenit-week-` key and the stamp is in no keep list. Nothing changed in the app; three tests pin it (sign-out clears it and keeps the language, source pins for the dev reset and the single writer). The only way it can come back is the new page opening on the Vision (start view), which is a real open.
+- Shared code: `visionReviewReason(node)` (`due`, `legacy-horizon`, `starving`, `open`) now serves both the bar's hint and the agent's pending list; `visionReviewDue(h, nodes, now)` is the dot's reason 1, extracted, and serves the dot and `due`. `visionReviewState()` builds the resource.
+- Writes during a walk: a tool def may carry `review(ctx)`; `_bridgeSyncWrite` reads before the write whether the node is pending (a let-go leaves the order), and after the save stores the decision only if none is there (the bar's `refreshReviewBar` may already have stored a let-go or achieved), through `recordReviewDecision`. A mutant without that guard fails a test. No-op writes answer nothing.
+- `confirm_intention` is an async tool (no snapshot, no undo entry, queued like the writes); it shows the agent toast before it records (a last answer opens the closing dialog). It works while the walk is paused. `not_in_view` comes from the same `resolve` step as the other vision tools. It answers with the review resource.
+- `start_vision_review` also shows an agent toast (the bar appearing should be attributable). `not_ready` if the history has not loaded.
+- `pending` after a finish is the whole order again (spec: whether or not one is in progress); `branch` in a pending row is the area's label (spec decision 16).
+- Snapshot projection: `projectVision` / `projectIntention` take `{ colors, at }`; `served` null, `due` as of `at` (decision 16). Result: `id, at, kind, counts, branches`.
+- Snapshot template variable uses the server's existing `week` kind (decision 17). Server: only `READ_TOOLS` (two names), `VISION_HISTORY_KEY`, `urisForVisionHistorySaved` and its branch in `urisForWeekSaved` changed in `mcp/core.js`; `server.js` untouched. `BRIDGE_MANIFEST_MIN_SERVER` stays 1.2.0 (no new hook), `BRIDGE_SERVER_LATEST` and `PROTOCOL` untouched, `mcp/package.json` not bumped, nothing published. A published 1.2.0 server: accepts the manifest, registers all three tools and both resources and routes the reads; it counts the two new reads against the 200 per minute write budget (negligible) and a history save does not notify `zenit://vision/review` (it sends a harmless update for `zenit://weeks` and `zenit://week/vision-history`). The next server release gets both.
+- A vision edit does not notify `zenit://vision/review` (decision 18; alternative: touch it from `urisForVisionSaved`, which changes an existing assertion).
+- `mcp/manifest.json` (the extension's declared tools) gains the three tools, as a test requires equality with the baseline. Baseline diff read: only the three tools, two resources, the two instruction sentences.
+- Existing tests touched: none loosened. `tests/setup.js` exports and the attribute stub only.
+- Gates: `npm run csp`, `npm test` 142 files, 2786 tests, `npm run validate` all green. One run showed a failure in `vision-review-walk.test.js` ("a review finished elsewhere hides the bar") while another vitest run was in flight; it passed alone 4 times and in two later full runs.
+- Not verified in a browser.
 
 ### CHECKPOINT 6 - reviewer passes; then the whole-branch review
 

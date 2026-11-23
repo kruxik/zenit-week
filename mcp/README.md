@@ -123,6 +123,9 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `move_task` | Moves a task with its sub-tasks under another task or to a branch, at an index, as a drag does. Keeps ids, status, days, ticks and comments; use it instead of delete and re-add. Week or Vision. |
 | `set_status` | Marks a task done, undone, dropped, unplanned or planned. On the Vision only dropped (let go), achieved (a goal reached: only an intention with a horizon) and undone (take back). |
 | `set_vision_link` | Links a week task to the Vision intention it serves (its sub-tasks inherit), marks it as operations (`none`) or drops its own link (`clear`). Week only. |
+| `start_vision_review` | Starts the quarterly review of the Vision in the app, or continues the paused one, as the center node's menu does. Only when the user asks. Returns what the review still asks. |
+| `confirm_intention` | Records that the user keeps an intention as it is, in the review in progress, and moves the review on. Writes nothing to the Vision. |
+| `extend_horizon` | Vision only: gives a goal with its own 3m or 12m a fresh window, as the review's Extend does. |
 | `set_horizon` | Vision only: when an intention is meant to happen (3m, 12m, years, someday, none; a 3m or 12m is a window from when it was set, and the intention reads `due` once it has passed). |
 | `set_priority` | Sets normal, high or critical priority. |
 | `set_days` | Replaces a task's weekdays (1 = Monday ... 7 = Sunday). |
@@ -141,6 +144,8 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `get_stats` | Completion statistics of the week in view. |
 | `vision_activity` | What the user got done for each Vision intention (or one) over the last weeks, up to 26, newest first. Read-only. |
 
+The quarterly review walks the user through every open intention in the app. Read `zenit://vision/review` to see what it still asks; talk the user through it, and never decide for them: `start_vision_review`, `confirm_intention` and the writes that answer a step (`set_status`, `rename_task`, `set_horizon`, `extend_horizon`) are for what the user says in conversation. Finishing or discarding a review is theirs, in the app.
+
 Read-only resources:
 
 | Resource | Content |
@@ -151,6 +156,8 @@ Read-only resources:
 | `zenit://schedule` | Dated and repeating entries (the Later tab). |
 | `zenit://agenda/{1-7}` | The agenda of one day of the week in view. Its Done group is that day's log of what you finished, oldest first, each row with its `doneAt`. |
 | `zenit://vision` | The Vision: areas and intentions with priority, horizon, let-go state and comments. |
+| `zenit://vision/review` | What the Vision review still asks: whether one is due or in progress, the intentions still pending in the order the user is asked (each with a reason: due, legacy-horizon, starving or open) and the stored snapshots. |
+| `zenit://vision/snapshot/{id}` | The Vision as it stood when a review snapshot was taken (ids are listed in `zenit://vision/review`), with its own colors. |
 | `zenit://apps` | The connected app tabs, answered by the server itself. |
 
 Every tool and resource above also takes `app` (see "Production and a dev copy side by side").

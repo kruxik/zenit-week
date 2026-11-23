@@ -24,10 +24,12 @@ export const STARTUP_GRACE_MS = 35000;
 export const WRITE_BUDGET_PER_MIN = 200;
 
 // Tools that only read. They do not count against the write budget.
-export const READ_TOOLS = new Set(['read_weeks', 'read_week', 'read_schedule', 'read_agenda', 'read_vision', 'vision_activity', 'get_stats']);
+export const READ_TOOLS = new Set(['read_weeks', 'read_week', 'read_schedule', 'read_agenda', 'read_vision', 'read_vision_review', 'read_vision_snapshot', 'vision_activity', 'get_stats']);
 
 // The page reports a vision save as a week-saved event under this key.
 export const VISION_KEY = 'vision';
+// The review history (spec docs/specs/vision-review.md section 6) is reported the same way.
+export const VISION_HISTORY_KEY = 'vision-history';
 
 const ALLOWED_EXACT = new Set(['https://zenitweek.com', 'https://www.zenitweek.com']);
 const ALLOWED_DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
@@ -652,10 +654,17 @@ export function urisForVisionSaved() {
   return ['zenit://vision'];
 }
 
+// The resource URIs a history save touches: what the review still asks. A
+// snapshot is immutable, so its own resource never changes.
+export function urisForVisionHistorySaved() {
+  return ['zenit://vision/review'];
+}
+
 // The resource URIs a week-saved event touches. The vision rides the same
 // event under VISION_KEY and touches only its own resource.
 export function urisForWeekSaved(wk, currentWeek) {
   if (wk === VISION_KEY) return urisForVisionSaved();
+  if (wk === VISION_HISTORY_KEY) return urisForVisionHistorySaved();
   const uris = ['zenit://weeks', `zenit://week/${wk}`];
   if (wk === currentWeek) {
     uris.push('zenit://week/current');

@@ -214,7 +214,7 @@ One small dot on the Vision view-toggle button (`#vtb-vision`), a CSS pseudo-ele
 | 2 | A review is paused | `current` is not `null`. |
 | 3 | The Vision was not opened for 4 weeks | Per device: the last-opened time is kept in `localStorage` (`zenit-week-vision-opened`) and written when the Vision view opens. Only when the vision holds at least one intention. |
 
-The dot for reason 3 goes away by opening the Vision. For reasons 1 and 2 it goes away by finishing or discarding the review. Nothing else is shown anywhere: no toast, no banner, no badge on the app icon.
+The dot for reason 3 goes away by opening the Vision. For reasons 1 and 2 it goes away by finishing the review. A discard does not touch `lastReviewAt` (section 3.4, row 5), so a review that was due and is discarded stays due and the dot stays; a paused review's dot (reason 2) does go with the discard, since `current` is gone. Nothing else is shown anywhere: no toast, no banner, no badge on the app icon.
 
 ---
 
@@ -313,3 +313,7 @@ Manual, in the browser, light and dark, desktop and phone width: start a review 
 | 12 | Undo of a decision | Reverts the vision edit, not the walk position. | Step the walk back too. |
 | 13 | Forward compatibility of vision records (section 2.6) | Keep unknown fields and values from now on. Whether to ship that rule in the first public Vision release is the owner's call. | Leave stripping as it is. |
 | 14 | A discard that survives a merge (added during implementation, R4) | The history record carries a `discarded` list of walk-through ids, merged by union (S4); a `current` with a listed id is dropped everywhere. | No such field: a discard is `current = null` and a Drive copy still holding the walk-through brings it back on another device. |
+| 15 | A discarded review and the dot (decided during implementation, R5 review) | A discard leaves `lastReviewAt` alone (3.4 row 5), so a due review stays due after it: the dot for reason 1 stays, only the paused-review dot goes. | A discard counts as a review for the dot: it would stamp `lastReviewAt` (or a separate field) and silence the dot for 91 days with nothing reviewed. |
+| 16 | What the agent reads in a snapshot (decided during implementation, R6) | `served` is null (a live number, it has no meaning then) and `due` is computed as of the snapshot's `at`, so it says what the review saw. `branch` in the pending list is the area's label (read `zenit://vision` for ids; both branch tools accept the name). | Omit `due` in a snapshot; give the branch id. |
+| 17 | The snapshot resource's variable kind (decided during implementation, R6) | `{id}` is declared with the existing one-segment kind `week`, so a published 1.2.0 server accepts the manifest and routes it. | A new kind `id` in the server: clean vocabulary, but 1.2.0 would drop the whole manifest and every new tool with it, with no update prompt. |
+| 18 | A vision save and `zenit://vision/review` (decided during implementation, R6) | Only a history save notifies the review resource, as the brief says; a vision edit that changes the pending list without a decision (a deletion) does not. The agent re-reads after any write it makes. | A vision save also touches the review resource (changes one existing assertion on `urisForVisionSaved`). |

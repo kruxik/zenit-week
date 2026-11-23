@@ -9,6 +9,8 @@ import {
   bridgeSocketUrl, bridgeAddCmd, loadBridgeRecord, saveBridgeRecord, projectWeek, commentHasUnsafeLink, bridgeNotifyWeekSaved,
   withWeekLock, undo, redo, setActivityDays, offsetWeek, BRANCH_COLORS,
   mergeWeekData, applyRemoteMerge, weekContentHash, reloadAppFresh,
+  emptyVisionHistory, loadVisionHistory, forgetVisionHistory, startVisionReview, pauseVisionReview,
+  saveVisionHistory, bridgeNotifyVisionHistorySaved, visionReviewState,
 } from './setup.js';
 
 // The Vision's first-open tip is the coachmarks' to test; here it would only
@@ -1919,5 +1921,449 @@ describe('manifest (mcp-updates.md section 3)', () => {
       expect(listed.has(name) || (def.read && viaResource.has(name)), `${name} is neither listed nor read by a resource`).toBe(true);
     }
     for (const r of m.resources) if (r.tool) expect(tools[r.tool]?.read, r.name).toBe(true);
+  });
+});
+
+// The review's agent surface (docs/specs/vision-review.md section 6, rows 3 to 10):
+// the app holds the state, the bridge reads it and stores what the user said in
+// conversation; nothing here finishes or discards a review.
+describe('vision review (spec section 6)', () => {
+  const WK = '2026-45';
+  const DAY = 86400000;
+  const iso = ms => new Date(ms).toISOString();
+  const vb = (id, children = []) => ({ id, type: 'branch', branch: id, label: 'Sea', children, side: 'left', _ts: 1 });
+  const intent = (id, parent, extra = {}) => ({ id, type: 'activity', branch: 'nvb1', parent, label: 'L ' + id, children: [], _ts: 1, ...extra });
+  // Order of the walk: r1 (3m, due), r2 (legacy year), r3, r3x. r4 achieved and r5 let go are skipped.
+  const RECORD = () => ({
+    nodes: [
+      vb('nvb1', ['r1', 'r2', 'r3', 'r4', 'r5']),
+      intent('r1', 'nvb1', { horizon: '3m', horizonAt: iso(Date.now() - 100 * DAY) }),
+      intent('r2', 'nvb1', { horizon: 'year' }),
+      intent('r3', 'nvb1', { children: ['r3x'] }), intent('r3x', 'r3'),
+      intent('r4', 'nvb1', { achieved: true, achievedAt: iso(Date.now() - DAY), horizon: '3m', horizonAt: iso(Date.now() - 2 * DAY) }),
+      intent('r5', 'nvb1', { dropped: true }),
+    ],
+    tombstones: [], crdtVersion: 1,
+  });
+  const node = id => _state.get().nodes.find(n => n.id === id);
+  const visionUndo = () => _state.getVisionUndoStack().length;
+  const hist = () => _state.getVisionHistory();
+  const barUp = () => _state.getElement('vision-review-bar').classList.contains('visible');
+  const settleIO = () => new Promise(r => setTimeout(r, 30));
+  const ids = r => r.pending.map(p => p.id);
+
+  beforeEach(async () => {
+    _state.setTipsSeen({ vision: true });
+    _state.useRealIDB(true);
+    const db = await sandbox.openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['weeks', 'misc'], 'readwrite');
+      tx.objectStore('weeks').clear();
+      tx.objectStore('misc').clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    forgetVisionHistory();
+    _state.setMapKind('week');
+    _state.setCurrentView('mindmap');
+    _state.setWindowInnerWidth(1280);
+    const week = defaultWeekData();
+    await sandbox.saveWeekIDB(WK, structuredClone(week));
+    await sandbox.saveValueIDB('vision', RECORD());
+    _state.set(week);
+    _state.clearToast();
+    await loadVisionHistory();
+  });
+  afterEach(async () => {
+    await settleIO();
+    pauseVisionReview();
+    if (_state.getMapKind() === 'vision') await sandbox.switchView('mindmap');
+    forgetVisionHistory();
+    _state.useRealIDB(false);
+  });
+
+  const inView = async () => { await call('open_vision', {}); _state.clearToast(); };
+
+  test('row 3: read_vision_review from a week view lists the whole order with a reason each, and opens nothing', async () => {
+    const r = await call('read_vision_review', {});
+    expect(_state.getMapKind()).toBe('week');
+    expect(Object.keys(r).sort()).toEqual(['decided', 'due', 'inProgress', 'lastReviewAt', 'pending', 'snapshots', 'total']);
+    expect(r).toMatchObject({ lastReviewAt: null, inProgress: false, total: 4, decided: 0, snapshots: [] });
+    expect(r.pending).toEqual([
+      { id: 'r1', label: 'L r1', branch: 'Sea', reason: 'due' },
+      { id: 'r2', label: 'L r2', branch: 'Sea', reason: 'legacy-horizon' },
+      { id: 'r3', label: 'L r3', branch: 'Sea', reason: 'open' },
+      { id: 'r3x', label: 'L r3x', branch: 'Sea', reason: 'open' },
+    ]);
+    expect(visionUndo()).toBe(0);
+    expect(hist().current).toBeNull();
+  });
+
+  test('row 3: the reason is the bar\'s own, a starving intention included', async () => {
+    const week = sandbox.weekKeyForDate(new Date());
+    _state.setVisionServing({
+      anchorWeek: week, anyLink: true,
+      byId: new Map([['r3', { done4w: 0, rollup4w: 0, lastServedWeek: null, starving: true }]]),
+    });
+    const r = await call('read_vision_review', {});
+    expect(r.pending.find(p => p.id === 'r3').reason).toBe('starving');
+    // One function, two readers: the pending list and the bar's hint.
+    expect(sandbox.visionReviewReason(node('r3') || RECORD().nodes.find(n => n.id === 'r3'))).toBe('starving');
+  });
+
+  test('row 3: due follows the dot\'s rule (lastReviewAt older than 91 days)', async () => {
+    expect((await call('read_vision_review', {})).due).toBe(false);
+    const h = emptyVisionHistory();
+    h.lastReviewAt = iso(Date.now() - 92 * DAY);
+    await saveVisionHistory(h);
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ due: true, lastReviewAt: h.lastReviewAt });
+    const fresh = emptyVisionHistory();
+    fresh.lastReviewAt = iso(Date.now() - 90 * DAY);
+    await saveVisionHistory(fresh);
+    expect((await call('read_vision_review', {})).due).toBe(false);
+  });
+
+  test('row 3: with a walk in progress, pending drops what holds a decision, and snapshots list id, at, kind, counts', async () => {
+    await inView();
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r1' });
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ inProgress: true, total: 4, decided: 1 });
+    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+    expect(r.snapshots).toHaveLength(1);
+    expect(Object.keys(r.snapshots[0]).sort()).toEqual(['at', 'counts', 'id', 'kind']);
+    expect(r.snapshots[0].kind).toBe('before-first-review');
+  });
+
+  test('row 3: read from a week view while a walk is in progress, nothing opened', async () => {
+    await inView();
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r1' });
+    await call('open_week', { week: WK });
+    const r = await call('read_vision_review', {});
+    expect(_state.getMapKind()).toBe('week');
+    expect(r).toMatchObject({ inProgress: true, decided: 1 });
+    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+  });
+
+  test('row 3: a vision with no open intention reads empty pending', async () => {
+    await sandbox.saveValueIDB('vision', { nodes: [vb('nvb1', [])], tombstones: [], crdtVersion: 1 });
+    sandbox.clearVisionServing();
+    await sandbox.refreshVisionLookup();
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ pending: [], total: 0, due: false, inProgress: false });
+  });
+
+  test('row 4: start_vision_review opens the Vision, takes the first snapshot, shows the bar, answers row 3\'s resource; one agent toast; no vision undo entry', async () => {
+    const r = await call('start_vision_review', {});
+    expect(_state.getMapKind()).toBe('vision');
+    expect(hist().current).toMatchObject({ decisions: {} });
+    expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review']);
+    expect(barUp()).toBe(true);
+    expect(_state.getReviewStepId()).toBe('r1');
+    expect(r).toMatchObject({ inProgress: true, total: 4, decided: 0 });
+    expect(ids(r)).toEqual(['r1', 'r2', 'r3', 'r3x']);
+    expect(visionUndo()).toBe(0);
+    expect(_state.getToastIsAgent()).toBe(true);
+  });
+
+  test('row 4: with one paused it resumes it, not a second walk', async () => {
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r1' });
+    const startedId = hist().current.id;
+    pauseVisionReview();
+    expect(barUp()).toBe(false);
+    const r = await call('start_vision_review', {});
+    expect(hist().current.id).toBe(startedId);
+    expect(barUp()).toBe(true);
+    expect(_state.getReviewStepId()).toBe('r2');
+    expect(r).toMatchObject({ decided: 1 });
+    expect(hist().snapshots).toHaveLength(1);
+  });
+
+  test('row 4: no open intention is wrong_type, and nothing starts', async () => {
+    await sandbox.saveValueIDB('vision', { nodes: [vb('nvb1', ['r5']), intent('r5', 'nvb1', { dropped: true })], tombstones: [], crdtVersion: 1 });
+    const err = await call('start_vision_review', {}).catch(e => e);
+    expect(err.code).toBe('wrong_type');
+    expect(err.message).toMatch(/no open intention/);
+    expect(hist().current).toBeNull();
+    expect(barUp()).toBe(false);
+  });
+
+  test('row 5: confirm_intention stores keep, advances the bar and shows an agent toast', async () => {
+    await call('start_vision_review', {});
+    // The app's timers run fast here, so the toast is caught as it is shown.
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = (text, ms, opts) => { toasts.push([text, opts]); return realToast(text, ms, opts); };
+    let r;
+    try { r = await call('confirm_intention', { id: 'r1' }); } finally { sandbox.showToast = realToast; }
+    expect(hist().current.decisions).toEqual({ r1: 'keep' });
+    expect(_state.getReviewStepId()).toBe('r2');
+    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0][0]).toContain('L r1');
+    expect(toasts[0][1]).toMatchObject({ agent: true });
+    expect(visionUndo()).toBe(0);
+  });
+
+  test('row 5: confirming an intention the bar is not on keeps the bar where it is', async () => {
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r3' });
+    expect(hist().current.decisions).toEqual({ r3: 'keep' });
+    expect(_state.getReviewStepId()).toBe('r1');
+  });
+
+  test('row 5: wrong_type with no walk in progress, for a decided, closed or unknown-kind node; not_in_view and not_found as the other vision tools', async () => {
+    await inView();
+    const none = await call('confirm_intention', { id: 'r1' }).catch(e => e);
+    expect(none.code).toBe('wrong_type');
+    expect(none.message).toMatch(/no review is in progress/);
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r1' });
+    await expect(codeOf(call('confirm_intention', { id: 'r1' }))).resolves.toBe('wrong_type');   // already decided
+    await expect(codeOf(call('confirm_intention', { id: 'r4' }))).resolves.toBe('wrong_type');   // achieved
+    await expect(codeOf(call('confirm_intention', { id: 'r5' }))).resolves.toBe('wrong_type');   // let go
+    await expect(codeOf(call('confirm_intention', { id: 'nvb1' }))).resolves.toBe('wrong_type'); // a branch
+    await expect(codeOf(call('confirm_intention', { id: 'nope' }))).resolves.toBe('not_found');
+    await expect(codeOf(call('confirm_intention', {}))).resolves.toBe('bad_args');
+    await expect(codeOf(call('confirm_intention', { id: 'r2', extra: 1 }))).resolves.toBe('bad_args');
+    await call('open_week', { week: WK });
+    await expect(codeOf(call('confirm_intention', { id: 'r2' }))).resolves.toBe('not_in_view');
+    const weekTask = addActivity('Gym');
+    await expect(codeOf(call('confirm_intention', { id: weekTask }))).resolves.toBe('wrong_type');
+    expect(hist().current.decisions).toEqual({ r1: 'keep' });
+  });
+
+  test('row 5 and 9: the last confirmation finishes the review in the app: snapshot, lastReviewAt, current null, the closing dialog', async () => {
+    await call('start_vision_review', {});
+    for (const id of ['r1', 'r2', 'r3']) await call('confirm_intention', { id });
+    expect(hist().current).not.toBeNull();
+    const last = await call('confirm_intention', { id: 'r3x' });
+    expect(hist().current).toBeNull();
+    expect(typeof hist().lastReviewAt).toBe('string');
+    expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+    expect(hist().snapshots[1].counts).toMatchObject({ kept: 4 });
+    expect(dialog?.open).toBe(true);
+    // Finished: nothing is in progress any more, so pending is the whole order again.
+    expect(last).toMatchObject({ inProgress: false, decided: 0, total: 4, lastReviewAt: hist().lastReviewAt });
+    expect(last.snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+  });
+
+  test('row 5: confirming while the review is paused stores the decision and does not bring the bar back', async () => {
+    await call('start_vision_review', {});
+    pauseVisionReview();
+    await call('confirm_intention', { id: 'r2' });
+    expect(hist().current.decisions).toEqual({ r2: 'keep' });
+    expect(barUp()).toBe(false);
+  });
+
+  test('row 9: no tool finishes or discards a review, and no tool decides without a toast', () => {
+    const names = bridgeManifest().tools.map(t => t.name);
+    expect(names.filter(n => /(^|_)(finish|discard|abandon)(_|$)/.test(n))).toEqual([]);
+    expect(Object.keys(_state.getBridgeTools()).filter(n => /(^|_)(finish|discard|abandon)(_|$)/.test(n))).toEqual([]);
+    return expect(codeOf(call('finish_vision_review', {}))).resolves.toBe('unknown_tool');
+  });
+
+  describe('row 6: existing writes during a walk-through', () => {
+    beforeEach(async () => {
+      await call('start_vision_review', {});
+      _state.clearToast();
+    });
+
+    test('set_status dropped on the pending step stores letgo once and advances; the let-go subtree leaves the walk', async () => {
+      await call('set_status', { id: 'r3', status: 'dropped' });
+      expect(hist().current.decisions).toEqual({ r3: 'letgo' });
+      expect(ids(await call('read_vision_review', {}))).toEqual(['r1', 'r2']);
+      expect(_state.getToastIsAgent()).toBe(true);
+    });
+
+    test('set_status achieved on the step the bar is on stores achieved once and advances the bar', async () => {
+      await call('set_horizon', { id: 'r3', horizon: '12m' });
+      await call('set_status', { id: 'r1', status: 'achieved' });
+      expect(hist().current.decisions).toEqual({ r3: 'horizon', r1: 'achieved' });
+      expect(_state.getReviewStepId()).toBe('r2');
+      expect(hist().current.updatedAt).toBeGreaterThan(0);
+    });
+
+    test('the step the bar is on records exactly one decision per write (no second record from the bar\'s refresh)', async () => {
+      const seen = [];
+      const real = sandbox.recordReviewDecision;
+      sandbox.recordReviewDecision = (id, d) => { seen.push([id, d]); return real(id, d); };
+      try {
+        await call('set_status', { id: 'r1', status: 'achieved' });
+      } finally { sandbox.recordReviewDecision = real; }
+      expect(seen.filter(([id]) => id === 'r1')).toHaveLength(1);
+      expect(hist().current.decisions.r1).toBe('achieved');
+    });
+
+    test('rename_task stores edit; set_horizon stores horizon; each advances the bar', async () => {
+      await call('rename_task', { id: 'r1', label: 'Renamed' });
+      expect(hist().current.decisions).toEqual({ r1: 'edit' });
+      expect(_state.getReviewStepId()).toBe('r2');
+      await call('set_horizon', { id: 'r2', horizon: '12m' });
+      expect(hist().current.decisions).toEqual({ r1: 'edit', r2: 'horizon' });
+      expect(_state.getReviewStepId()).toBe('r3');
+    });
+
+    test('an intention already decided, closed or not walked stores nothing more', async () => {
+      await call('confirm_intention', { id: 'r1' });
+      await call('rename_task', { id: 'r1', label: 'Again' });               // already decided
+      expect(hist().current.decisions).toEqual({ r1: 'keep' });
+      await call('set_status', { id: 'r5', status: 'undone' });              // taken back: opens, but not walked
+      await call('rename_task', { id: 'r5', label: 'Back' });
+      const added = await call('add_task', { branch: 'nvb1', label: 'New one' });
+      await call('rename_task', { id: added.id, label: 'New one, renamed' }); // added during the walk
+      expect(hist().current.decisions).toEqual({ r1: 'keep' });
+    });
+
+    test('a no-op write (same horizon) is no answer', async () => {
+      await call('set_horizon', { id: 'r1', horizon: '3m' });
+      expect(hist().current.decisions).toEqual({});
+    });
+
+    test('while the walk is paused the write still stores its decision', async () => {
+      pauseVisionReview();
+      await call('rename_task', { id: 'r3', label: 'Quiet' });
+      expect(hist().current.decisions).toEqual({ r3: 'edit' });
+      expect(barUp()).toBe(false);
+    });
+
+    test('the write that answers the last pending intention finishes the review', async () => {
+      for (const id of ['r1', 'r2', 'r3']) await call('confirm_intention', { id });
+      await call('set_status', { id: 'r3x', status: 'dropped' });
+      expect(hist().current).toBeNull();
+      expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+      expect(dialog?.open).toBe(true);
+    });
+  });
+
+  test('row 6: outside a walk-through the writes are as before, and store nothing', async () => {
+    await inView();
+    await call('set_status', { id: 'r3', status: 'dropped' });
+    await call('rename_task', { id: 'r1', label: 'Plain' });
+    await call('set_horizon', { id: 'r2', horizon: 'none' });
+    expect(hist().current).toBeNull();
+    expect(hist().snapshots).toEqual([]);
+    expect(visionUndo()).toBe(3);
+  });
+
+  test('row 7: extend_horizon restamps a due goal as one undo step with an agent toast', async () => {
+    await inView();
+    const before = node('r1').horizonAt;
+    const r = await call('extend_horizon', { id: 'r1' });
+    expect(Date.parse(node('r1').horizonAt)).toBeGreaterThan(Date.parse(before));
+    expect(r).toMatchObject({ id: 'r1', horizon: '3m', due: false });
+    expect(visionUndo()).toBe(1);
+    expect(_state.getToastIsAgent()).toBe(true);
+    expect(hist().current).toBeNull();
+  });
+
+  test('row 7: in a walk-through it stores extend and advances', async () => {
+    await call('start_vision_review', {});
+    await call('extend_horizon', { id: 'r1' });
+    expect(hist().current.decisions).toEqual({ r1: 'extend' });
+    expect(_state.getReviewStepId()).toBe('r2');
+  });
+
+  test('row 7: wrong_type without an own 3m or 12m; not_in_view and not_found like the other vision tools', async () => {
+    await inView();
+    await sandbox.saveValueIDB('vision', RECORD());
+    await expect(codeOf(call('extend_horizon', { id: 'r2' }))).resolves.toBe('wrong_type');  // legacy year
+    await expect(codeOf(call('extend_horizon', { id: 'r3' }))).resolves.toBe('wrong_type');  // none
+    node('r3').horizon = 'someday';
+    await expect(codeOf(call('extend_horizon', { id: 'r3' }))).resolves.toBe('wrong_type');
+    node('r3').horizon = '12m';                                                               // own, but r3x inherits it
+    await expect(codeOf(call('extend_horizon', { id: 'r3x' }))).resolves.toBe('wrong_type');
+    await expect(codeOf(call('extend_horizon', { id: 'r4' }))).resolves.toBe('wrong_type');  // achieved
+    await expect(codeOf(call('extend_horizon', { id: 'nope' }))).resolves.toBe('not_found');
+    expect(visionUndo()).toBe(0);
+    await call('open_week', { week: WK });
+    await expect(codeOf(call('extend_horizon', { id: 'r1' }))).resolves.toBe('not_in_view');
+    const weekTask = addActivity('Gym');
+    await expect(codeOf(call('extend_horizon', { id: weekTask }))).resolves.toBe('wrong_type');
+  });
+
+  describe('row 8: zenit://vision/snapshot/{id}', () => {
+    async function takeOne() {
+      await call('start_vision_review', {});
+      for (const id of ['r1', 'r2', 'r3', 'r3x']) await call('confirm_intention', { id });
+      return hist().snapshots;
+    }
+
+    test('projects the snapshot like the vision, with its own colors, at, kind and counts; served is null; due is as of the snapshot', async () => {
+      BRANCH_COLORS.nvb1 = { main: '#112233' };
+      const [first, review] = await takeOne();
+      BRANCH_COLORS.nvb1 = { main: '#ffffff' };
+      const snap = await call('read_vision_snapshot', { id: review.id });
+      expect(snap).toMatchObject({ id: review.id, at: review.at, kind: 'review', counts: { kept: 4 } });
+      expect(snap.branches[0].color).toBe('#112233');
+      const live = await call('read_vision', {});
+      expect(live.branches[0].color).toBe('#ffffff');
+      const r1 = snap.branches[0].intentions.find(i => i.id === 'r1');
+      expect(r1).toMatchObject({ horizon: '3m', due: true, served: null });
+      const a = (await call('read_vision_snapshot', { id: first.id })).branches[0].intentions.find(i => i.id === 'r1');
+      expect(a.served).toBeNull();
+      for (const i of snap.branches[0].intentions) expect(i.served).toBeNull();
+      expect(Object.keys(snap).sort()).toEqual(['at', 'branches', 'counts', 'id', 'kind']);
+    });
+
+    test('due is computed against the snapshot\'s moment, not today', async () => {
+      const [first] = await takeOne();
+      // A copy of the snapshot stamped a year ago: the goal set 100 days before today was not due then.
+      const h = structuredClone(hist());
+      h.snapshots[0] = { ...first, at: iso(Date.now() - 365 * DAY) };
+      sandbox.putVisionHistory(h);
+      const snap = await call('read_vision_snapshot', { id: first.id });
+      expect(snap.branches[0].intentions.find(i => i.id === 'r1').due).toBe(false);
+    });
+
+    test('an unknown id is not_found, a missing or non-string id is bad_args; it works from a week view and opens nothing', async () => {
+      const [first] = await takeOne();
+      await call('open_week', { week: WK });
+      await expect(codeOf(call('read_vision_snapshot', { id: 'nope' }))).resolves.toBe('not_found');
+      await expect(codeOf(call('read_vision_snapshot', {}))).resolves.toBe('bad_args');
+      await expect(codeOf(call('read_vision_snapshot', { id: 5 }))).resolves.toBe('bad_args');
+      await expect(codeOf(call('read_vision_snapshot', { id: first.id, x: 1 }))).resolves.toBe('bad_args');
+      const snap = await call('read_vision_snapshot', { id: first.id });
+      expect(snap.kind).toBe('before-first-review');
+      expect(_state.getMapKind()).toBe('week');
+    });
+  });
+
+  describe('resource change notifications', () => {
+    test('a history save or merge tells the server once; a no-op save stays silent', async () => {
+      const ws = await pairedSocket();
+      const events = () => ws.sent.filter(f => f.event === 'week-saved' && f.wk === 'vision-history').length;
+      await loadVisionHistory();
+      await call('start_vision_review', {});
+      await settleIO();
+      const afterStart = events();
+      expect(afterStart).toBeGreaterThanOrEqual(1);
+      await saveVisionHistory(structuredClone(hist()));            // same content: silent
+      await settleIO();
+      expect(events()).toBe(afterStart);
+      await call('confirm_intention', { id: 'r1' });
+      await settleIO();
+      expect(events()).toBe(afterStart + 1);
+    });
+  });
+
+  test('rows 3 to 8 are described for the agent: tools, resources, instructions', () => {
+    const m = bridgeManifest();
+    const byName = Object.fromEntries(m.tools.map(t => [t.name, t]));
+    for (const name of ['start_vision_review', 'confirm_intention', 'extend_horizon']) {
+      expect(byName[name], name).toBeTruthy();
+      expect(byName[name].annotations.readOnlyHint, name).toBe(false);
+    }
+    expect(byName.confirm_intention.inputSchema.required).toEqual(['id']);
+    expect(byName.extend_horizon.inputSchema.required).toEqual(['id']);
+    const res = Object.fromEntries(m.resources.map(r => [r.name, r]));
+    expect(res['vision-review']).toMatchObject({ uri: 'zenit://vision/review', tool: 'read_vision_review' });
+    expect(res['vision-snapshot']).toMatchObject({ uriTemplate: 'zenit://vision/snapshot/{id}', tool: 'read_vision_snapshot', args: { id: 'week' } });
+    expect(m.instructions).toContain('zenit://vision/review');
+    expect(m.instructions).toContain('never decide for them');
+    expect(m.minServer).toBe('1.2.0');
   });
 });
