@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-Ey7O+ReipN+KW9/CSxCOsWb8hB2dqpUzEaiSYqF4MGc=';
+               'sha256-z+qVQnQQJs4BRjkPanidecfuIhgY/44wMjVLztIBVf8=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -11151,6 +11151,8 @@ async function _commitRemoteMerge(wKey, mergedData, mergedJson, mergedHash, sche
     // Skipping no-op renders kills the drift once seen after repeated
     // zoom+sync cycles, when measureText() still depended on zoom.
     const changed = _weekContentSig(weekData) !== _weekContentSig(mergedData);
+    // Measured on the outgoing record, so the refit below judges this merge alone.
+    const extentBefore = changed ? extentBeforeRemoteChange() : undefined;
     weekData = mergedData;
     rebuildNodeMap();
     refreshOpenComment();
@@ -11163,7 +11165,7 @@ async function _commitRemoteMerge(wKey, mergedData, mergedJson, mergedHash, sche
     if (changed) {
       renderIfVisible();
       if (currentView === 'agenda') renderAgenda();
-      maybeRefitAfterRemoteChange();
+      maybeRefitAfterRemoteChange(extentBefore);
       traceMilestone('current week repainted from Drive');
     } else {
       traceMark('week:commit-no-visual-change ' + wKey);
@@ -27172,24 +27174,29 @@ function shouldRefitForExtentChange(before, after, ratio = REFIT_EXTENT_RATIO) {
   return Math.max(grew, shrank) > ratio;
 }
 
-// The extent the viewport was last fitted to. Compared against, not recomputed
-// from the current view: zoom and pan the user chose since are theirs to keep.
-let _lastFitExtent = null;
-
 // A sync must not yank the viewport out from under a hand that is on it.
 function _viewportIsBusy() {
   return isPanning || dragState.activeNodeId !== null ||
          isAtomicOpActive() || hasEditingNode();
 }
 
-// Re-fit after a remote merge, but only when the map changed size enough to
-// leave the user looking at the wrong part of it - a first sync after sign-in
-// filling an empty week, or a week that just lost most of its content.
-function maybeRefitAfterRemoteChange() {
+// Re-fit after a remote merge, but only when the merge itself changed the map's
+// size enough to leave the user looking at the wrong part of it - a first sync
+// after sign-in filling an empty week, or a week that just lost most of its
+// content. `before` is the extent measured just ahead of the merge
+// (extentBeforeRemoteChange), never the extent of the last fit: what the user
+// did to the map since then - tasks added, a view level, a day filter - is not
+// the merge's doing, and a one-field change arriving must not reset their zoom.
+function maybeRefitAfterRemoteChange(before) {
   if (!isMapView() || _viewportIsBusy()) return;
-  const after = mindmapContentExtent();
-  if (!shouldRefitForExtentChange(_lastFitExtent, after)) return;
+  if (!shouldRefitForExtentChange(before, mindmapContentExtent())) return;
   fitMindmapView();
+}
+
+// The "before" half of that comparison. Not measured when the map is not in
+// view - no refit happens there - so a merge behind another view costs no layout.
+function extentBeforeRemoteChange() {
+  return isMapView() ? mindmapContentExtent() : undefined;
 }
 
 // The band of the canvas nothing covers, in canvas pixels. The canvas runs
@@ -27248,7 +27255,6 @@ function fitMindmapView() {
     const { minX, maxX, minY, maxY } = bounds;
     const pad = isMobile ? 20 : 60;
     const padY = mindmapFitPadY();
-    _lastFitExtent = { w: maxX - minX, h: maxY - minY };
     const zoomCap = isMobile ? ZOOM_MAX_BASE : 0.6;
     const fitZoom = Math.min(
       (w - pad * 2) / (maxX - minX),
@@ -27260,7 +27266,6 @@ function fitMindmapView() {
     panX = w / 2 - ((minX + maxX) / 2) * zoom;
     panY = bandMidY - ((minY + maxY) / 2) * zoom;
   } else {
-    _lastFitExtent = null;
     recomputeZoomBounds(0.6);
     zoom = ZOOM_DEFAULT;
     panX = w / 2;

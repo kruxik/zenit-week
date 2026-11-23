@@ -1,5 +1,5 @@
-import { describe, test, expect } from 'vitest';
-import { shouldRefitForExtentChange } from './setup.js';
+import { describe, test, expect, beforeEach } from 'vitest';
+import { shouldRefitForExtentChange, applyRemoteMerge, fnv1a32, _state } from './setup.js';
 
 // A sync may move the viewport only when the map changed size enough that the
 // user would otherwise be looking at the wrong part of it. The threshold is
@@ -42,5 +42,55 @@ describe('refit threshold', () => {
   test('honours a caller-supplied ratio', () => {
     expect(shouldRefitForExtentChange(box(1000, 800), box(1100, 800), 1.05)).toBe(true);
     expect(shouldRefitForExtentChange(box(1000, 800), box(1100, 800), 1.5)).toBe(false);
+  });
+});
+
+// The comparison is the merge's own before and after. It used to be "the extent
+// at the last fit" against "now", so whatever the user had done to the map since
+// that fit - tasks added, a view level, a day filter - was charged to the next
+// change to arrive, and a one-field edit from another tab reset their zoom.
+describe('refit judges the merge alone', () => {
+  const WK = '2026-01';
+  const branch = (id, children = []) =>
+    ({ id, type: 'branch', branch: id, label: id, children, _ts: 1 });
+  const task = (id, extra = {}) =>
+    ({ id, type: 'activity', branch: 'work', parent: 'work', label: 'Task ' + id, children: [], _ts: 1, ...extra });
+  const week = (tasks) => ({
+    nodes: [branch('work', tasks.map(t => t.id)), ...tasks],
+    tombstones: [], crdtVersion: 1, savedAt: 1000,
+  });
+  const ids = n => Array.from({ length: n }, (_, i) => 't' + i);
+
+  async function applyMerge(data) {
+    const json = JSON.stringify(data);
+    await applyRemoteMerge(WK, data, json, fnv1a32(json), false, data);
+  }
+
+  beforeEach(() => {
+    _state.clearLocalStorage();
+    _state.clearIDBStore();
+    _state.reset();
+    _state.resetSyncState();
+    _state.setWeekKey(WK);
+    _state.setCurrentView('mindmap');
+  });
+
+  test('a small change arriving keeps the zoom the user chose', async () => {
+    // No fit has ever run on this map: the old rule read that as "grew from
+    // nothing" and refitted on the first change to arrive.
+    _state.set(week(ids(12).map(id => task(id))));
+    _state.setViewport({ panX: 40, panY: 50, zoom: 1.7 });
+    const incoming = week(ids(12).map(id => task(id)));
+    incoming.nodes[1] = task('t0', { done: true, doneAt: '2026-01-01T10:00:00.000Z', _ts: 2 });
+    await applyMerge(incoming);
+    expect(_state.get().nodes.find(n => n.id === 't0').done).toBe(true);
+    expect(_state.getZoom()).toBe(1.7);
+  });
+
+  test('a merge that fills the map still refits', async () => {
+    _state.set(week([task('t0')]));
+    _state.setViewport({ panX: 40, panY: 50, zoom: 1.7 });
+    await applyMerge(week(ids(30).map(id => task(id, { _ts: 2 }))));
+    expect(_state.getZoom()).not.toBe(1.7);
   });
 });
