@@ -10,16 +10,25 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## R1 - Compatibility (logic only) <- regression cliff
 
-- [ ] T1.1 - `tests/vision-compat.test.js`, C1 first: a frozen copy of today's rules inside the test (the current `VISION_NODE_FIELDS` allow-list and three-value horizon normalisation) applied to a record carrying `horizon: '3m'`, `horizonAt` and an unknown field; saved without bumping `_ts`; merged back with `mergeWeekData` as the remote side. The test asserts and documents the loss.
-- [ ] T1.2 - `VISION_WEEK_ONLY_FIELDS`: the explicit deny-list. Enumerate every field the week code writes on a node (grep the node writers: `insertChildTask`, `createTickChild`, day leaves, `materialiseWeek`, transfers, `setStatus` bodies, Quick add): at least `done`, `doneAt`, `donedOn`, `unplanned`, `unplannedAt`, `reusable`, `dayChild`, `dayIndex`, `tickChild`, `tickIndex`, `val`, `max`, `ticks`, `schedId`, `schedDate`, `inbox`, `vision`, plus whatever the grep adds. `_demo` keeps its current rule (kept on an untouched example intention only).
-- [ ] T1.3 - `stripVisionNode` (C2): delete the deny-list, keep every other field untouched; keep an unknown `horizon` string as stored; the typed checks on the fields the Vision knows (`collapsed`, `dropped`, `achieved`, their timestamps) stay.
-- [ ] T1.4 - Readers are inert on an unknown horizon: `effectiveHorizon`, `canBeAchieved`, `visionHorizonIcon`, `horizonFilterMatchSet`, `projectIntention` treat it as no horizon and never index `HORIZON_ICONS` or an i18n key with it.
-- [ ] T1.5 - C2 tests in the same file: an unknown horizon and unknown fields survive `validateAndRepairVision`, `saveVision` + `loadVision`, and a `mergeWeekData` round trip; every field of the deny-list is still stripped; a week node moved in by hand still lands as a usable intention.
-- [ ] T1.6 - Existing tests: an assertion in `tests/vision-record.test.js` / `tests/vision-writes.test.js` changes only where it asserts that an unknown horizon or unknown field is removed; list each changed assertion below.
-- [ ] T1.7 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T1.1 - `tests/vision-compat.test.js`, C1 first: a frozen copy of today's rules inside the test (the current `VISION_NODE_FIELDS` allow-list and three-value horizon normalisation) applied to a record carrying `horizon: '3m'`, `horizonAt` and an unknown field; saved without bumping `_ts`; merged back with `mergeWeekData` as the remote side. The test asserts and documents the loss.
+- [x] T1.2 - `VISION_WEEK_ONLY_FIELDS`: the explicit deny-list. Enumerate every field the week code writes on a node (grep the node writers: `insertChildTask`, `createTickChild`, day leaves, `materialiseWeek`, transfers, `setStatus` bodies, Quick add): at least `done`, `doneAt`, `donedOn`, `unplanned`, `unplannedAt`, `reusable`, `dayChild`, `dayIndex`, `tickChild`, `tickIndex`, `val`, `max`, `ticks`, `schedId`, `schedDate`, `inbox`, `vision`, plus whatever the grep adds. `_demo` keeps its current rule (kept on an untouched example intention only).
+- [x] T1.3 - `stripVisionNode` (C2): delete the deny-list, keep every other field untouched; keep an unknown `horizon` string as stored; the typed checks on the fields the Vision knows (`collapsed`, `dropped`, `achieved`, their timestamps) stay.
+- [x] T1.4 - Readers are inert on an unknown horizon: `effectiveHorizon`, `canBeAchieved`, `visionHorizonIcon`, `horizonFilterMatchSet`, `projectIntention` treat it as no horizon and never index `HORIZON_ICONS` or an i18n key with it.
+- [x] T1.5 - C2 tests in the same file: an unknown horizon and unknown fields survive `validateAndRepairVision`, `saveVision` + `loadVision`, and a `mergeWeekData` round trip; every field of the deny-list is still stripped; a week node moved in by hand still lands as a usable intention.
+- [x] T1.6 - Existing tests: an assertion in `tests/vision-record.test.js` / `tests/vision-writes.test.js` changes only where it asserts that an unknown horizon or unknown field is removed; list each changed assertion below.
+- [x] T1.7 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** the loss under the old rules is on record as a test; from this commit on a vision record keeps what the build does not know, and still sheds the week's machinery.
 **Verify:** `npm test`. No visual change.
+
+### R1 deviations and decisions
+
+- Changed existing assertion: `tests/vision-record.test.js`, "normalises horizon to the three values or absent" is now "keeps a horizon string as stored and drops a non-string one" (`decade` survives, `7` is removed). Nothing in `tests/vision-writes.test.js` changed.
+- Non-string `horizon` values are still removed (spec C2 speaks of an unknown horizon string only); a string is never judged.
+- `VISION_WEEK_ONLY_FIELDS` also holds `schedPath` (Later row nodes) and `labelCs` / `commentsCs` (seed-only), so today's treatment of them is unchanged. Enumerated list: done, doneAt, donedOn, unplanned, unplannedAt, reusable, dayChild, dayIndex, tickChild, tickIndex, val, max, ticks, schedId, schedDate, schedPath, inbox, vision, labelCs, commentsCs.
+- `VISION_NODE_FIELDS` kept as documentation only (nothing reads it any more).
+- The context menu's "current value hidden" logic now reads the own horizon only when it is a known value, so a node with an unknown one offers every value. `setHorizon` with `none` on such a node clears it (it is not a no-op).
+- `tests/setup.js`: `_state.getVisionWeekOnlyFields` added (a top-level const is not reachable from the sandbox).
 
 ### CHECKPOINT 1 - reviewer passes before R2
 

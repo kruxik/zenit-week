@@ -517,6 +517,7 @@ _state.refreshDataSummary = function() { return refreshDataSummary(); };
 _state.setActiveDayFilter = function(v) { activeDayFilter = v; };
 _state.setHorizonFilter = function(v) { activeHorizonFilter = v; };
 _state.getHorizonFilter = function() { return activeHorizonFilter; };
+_state.getVisionWeekOnlyFields = function() { return VISION_WEEK_ONLY_FIELDS; };
 _state.setViewLevel = function(v) { currentViewLevel = v; pebblesExtraDepth = 0; };
 _state.closeViewLevels = function() { closeViewLevels(); };
 _state.getViewLevel = function() { return currentViewLevel; };

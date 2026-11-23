@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-aGYQTNl4He0LeKkoEWUnGW21AuxJAGXNVoFyG5UH9UY=';
+               'sha256-9z/ytOum33gaSIbWfsWyo4NtxTwMDWWQtUVYeX0DnNM=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -7064,33 +7064,49 @@ async function saveSchedule(data) {
 // never writes a week, and writing a week never touches the vision.
 const VISION_STORAGE_KEY = 'vision';
 const VISION_HORIZONS = new Set(['year', 'years', 'someday']);
-// The only fields a vision node may carry. Anything else is the week's own
-// machinery (done, days, ticks, reusable, schedule links) and is
-// stripped, never refused: a record from an older build or a node moved in by
-// hand through an import must land as a usable vision, not as a failed load.
-// `_editing` is the transient in-place editor flag; it lives in memory only and
-// is filtered out of what is persisted, exactly as saveWeek does. `_demo` marks
-// an untouched example intention and is kept on intentions only (a branch is
-// never an example on the Vision); see stripVisionNode.
+// What the Vision itself writes on a node. Documentation only: nothing filters
+// by it. A vision node keeps every field that is not the week's machinery, so a
+// record written by a newer build survives an older one (see
+// VISION_WEEK_ONLY_FIELDS). `_editing` is the transient in-place editor flag;
+// it lives in memory only and is filtered out of what is persisted, exactly as
+// saveWeek does.
 const VISION_NODE_FIELDS = new Set([
   'id', 'type', 'branch', 'label', 'parent', 'children',
   'priority', 'comments', 'dropped', 'droppedAt', 'achieved', 'achievedAt', 'horizon', 'collapsed',
   'offX', 'offY', 'side', '_ts', '_posTs', '_editing',
+]);
+// Every field the week code writes on a node and no vision node may carry:
+// done and its stamps (applyStatus, syncStatusUp), unplanned and its stamp,
+// reusable, day leaves, tick leaves, the legacy counter (val, max, ticks), the
+// schedule links (schedId, schedDate, and schedPath on a Later row), the
+// Quick add tray flag, the week task's vision link (it points INTO the Vision
+// and may never sit on it) and the seed-only translations. Stripped, never
+// refused: createTask and friends write `done: false` and the like on every
+// node they make, and a node moved in by hand through an import must land as a
+// usable vision, not as a failed load. Everything else survives untouched,
+// including a field this build has never heard of: a build that strips what it
+// does not know, without bumping `_ts`, wins a merge tie as the remote side and
+// wipes what a newer build wrote. `_demo` keeps its own rule in stripVisionNode.
+const VISION_WEEK_ONLY_FIELDS = new Set([
+  'done', 'doneAt', 'donedOn', 'unplanned', 'unplannedAt', 'reusable',
+  'dayChild', 'dayIndex', 'tickChild', 'tickIndex', 'val', 'max', 'ticks',
+  'schedId', 'schedDate', 'schedPath', 'inbox', 'vision', 'labelCs', 'commentsCs',
 ]);
 
 function emptyVision() {
   return { nodes: [], tombstones: [], crdtVersion: 0 };
 }
 
-// Strip one node down to the vision vocabulary, in place. `horizon` keeps only
-// its three values and `collapsed` only `true`; neither is ever invented.
+// Strip the week's machinery off one node, in place. An unknown `horizon` is
+// kept as stored (every reader treats it as no horizon); `collapsed` keeps only
+// `true`; neither is ever invented.
 // Whether a collapsed node still has children to hide is a tree question, so
 // validateAndRepairVision settles it after the tree is repaired.
 function stripVisionNode(n) {
   const keepDemo = n._demo === true && n.type === 'activity';
-  for (const k of Object.keys(n)) if (!VISION_NODE_FIELDS.has(k)) delete n[k];
-  if (keepDemo) n._demo = true;
-  if (n.horizon !== undefined && !VISION_HORIZONS.has(n.horizon)) delete n.horizon;
+  for (const k of VISION_WEEK_ONLY_FIELDS) delete n[k];
+  if (!keepDemo) delete n._demo;
+  if (n.horizon !== undefined && typeof n.horizon !== 'string') delete n.horizon;
   if (n.collapsed !== undefined && n.collapsed !== true) delete n.collapsed;
   if (n.dropped !== undefined && n.dropped !== true) { delete n.dropped; delete n.droppedAt; }
   if (!n.dropped) delete n.droppedAt;
@@ -23682,7 +23698,7 @@ function showContextMenu(x, y, nodeId) {
       if (!closed) show('ctx-add-to-week');
       const prio = node.priority || 'normal';
       ['normal', 'high', 'critical'].forEach(p => { if (p !== prio) show('ctx-prio-' + p); });
-      const horizon = node.horizon || 'none';
+      const horizon = VISION_HORIZONS.has(node.horizon) ? node.horizon : 'none';
       ['year', 'years', 'someday', 'none'].forEach(h => { if (h !== horizon) show('ctx-horizon-' + h); });
     }
     positionContextMenu(x, y);
