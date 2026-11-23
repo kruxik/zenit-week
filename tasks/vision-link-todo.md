@@ -40,17 +40,31 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L2 - Carry between weeks (logic only)
 
-- [ ] T2.1 - Load the `schedule` skill (`.claude/skills/schedule/SKILL.md`) before touching schedule code.
-- [ ] T2.2 - `transferFromPrevWeek`: confirm the whole-node copy keeps `vision` for Transfer Unfinished and Transfer Reusable; in the name-merge branch (`findReuseTarget`) a destination with no own `vision` takes the source's own value (and is `touchNode`d in the destination record's terms, as the neighbouring merged fields are); an own destination value is never overwritten.
-- [ ] T2.3 - `moveNodeToWeek`: the moved root keeps its own value; a root that only inherited gets its **effective** link written as own before it is detached, unless the destination parent it merges under gives the same effective link.
-- [ ] T2.4 - `validateAndRepairSchedule`: optional `vision` (`'none'` or `isValidNodeId`), spread in only when set, exactly like `reusable`. An entry without it keeps its content hash (`scheduleContentHash`).
-- [ ] T2.5 - `sendNodeToDate` (entry creation): copy the task's **effective** link into the entry.
-- [ ] T2.6 - `materialiseWeek`: an occurrence planted from an entry carries the entry's `vision` as an own value.
-- [ ] T2.7 - `tests/vision-link-carry.test.js` (spec section 8, row 2): Transfer Unfinished, Transfer Reusable, move to next week, send to a date, a planted occurrence; name-merge fills an empty destination and never overwrites; an inherited link survives a move of the sub-task alone; an old entry's hash is unchanged.
-- [ ] T2.8 - `npm test` + `npm run validate` + `npm run csp` green. **`tests/transfer*.test.js` and `tests/schedule.test.js` pass unmodified.**
+- [x] T2.1 - Load the `schedule` skill (`.claude/skills/schedule/SKILL.md`) before touching schedule code.
+- [x] T2.2 - `transferFromPrevWeek`: confirm the whole-node copy keeps `vision` for Transfer Unfinished and Transfer Reusable; in the name-merge branch (`findReuseTarget`) a destination with no own `vision` takes the source's own value (and is `touchNode`d in the destination record's terms, as the neighbouring merged fields are); an own destination value is never overwritten.
+- [x] T2.3 - `moveNodeToWeek`: the moved root keeps its own value; a root that only inherited gets its **effective** link written as own before it is detached, unless the destination parent it merges under gives the same effective link.
+- [x] T2.4 - `validateAndRepairSchedule`: optional `vision` (`'none'` or `isValidNodeId`), spread in only when set, exactly like `reusable`. An entry without it keeps its content hash (`scheduleContentHash`).
+- [x] T2.5 - `sendNodeToDate` (entry creation): copy the task's **effective** link into the entry.
+- [x] T2.6 - `materialiseWeek`: an occurrence planted from an entry carries the entry's `vision` as an own value.
+- [x] T2.7 - `tests/vision-link-carry.test.js` (spec section 8, row 2): Transfer Unfinished, Transfer Reusable, move to next week, send to a date, a planted occurrence; name-merge fills an empty destination and never overwrites; an inherited link survives a move of the sub-task alone; an old entry's hash is unchanged.
+- [x] T2.8 - `npm test` + `npm run validate` + `npm run csp` green. **`tests/transfer*.test.js` and `tests/schedule.test.js` pass unmodified.**
 
 **AC:** no carry path loses a link; no carry path invents one; schedule entries written before the field keep their hash.
 **Verify:** `npm test`.
+
+
+### L2 deviations and decisions
+
+- Name-merge in `findReuseTarget` only fires for bridge containers (tasks with children), so the fill-an-empty-destination rule is exercised on those; the fill applies to any hit (id, prevId or name) on an activity with no own `vision`, stamping `_ts` and dropping `_demo`.
+- Transfer Unfinished cannot carry an open child without its parent (a parent closes only when every child is closed, and dropping cascades down), so no extra write there; covered by a test.
+- `moveNodeToWeek`: only the moved root gets the own value (checked against the destination parent by reading its effective link in the destination map); bridging shells copy the ancestor whole, so they keep their own value. A day or tick leaf is skipped (no link of its own). Alternative not taken: also re-anchoring middle shells merged into a differing destination parent.
+- `moveNodeToWeek`, round 1: a day or tick leaf moved alone into a destination parent that does not give its effective link gets the link written on that parent (merged task or fresh shell), only when the parent has no own value; never on the leaf (rule L2). Writing on the parent can change what its other children inherit; accepted, it is the Transfer name-merge fill rule. Transfer name-merge into a parent with its own different link is pinned by a test (the child follows the parent). Undo of the leaf case is covered with the real IDB.
+- `sendNodeToDate`: each leaf entry gets that leaf's effective link (own, else nearest ancestor), `'none'` included.
+- Decision pinned by tests: a task with no effective link that is carried (move to a week, send to a date, Transfer name-merge) under a destination parent that has a link inherits that parent's link and gets no own `vision`. This is the spec's source 1 (structure): a task under a linked task serves that intention. Alternative rejected: writing `'none'` on the carried task, which would put an explicit "operations" choice on a task the user never made, and name memory would then remember it.
+- Name-merge fill writes an own value only when the destination's effective link differs from the source's own value and it has no own value; a destination that already resolves to the same link gets no write (no `_ts` bump, no needless anchor).
+- Undo is covered for a Transfer whose name-merge filled a link and for send to a date (entry removed, task restored with its link).
+- `plantOccurrence`: the entry's `vision` is written as an own value only when the effective link the occurrence would inherit from its host (read from the record's node map) differs from it, so the decision depends on the entry and the destination record alone and two devices agree.
+- `laterRowNode` left unchanged (Later rows have no use for the link in L2).
 
 ### CHECKPOINT 2 - reviewer passes before L3
 

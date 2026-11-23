@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-NorUXoqB+6u4LXuoXg6V5OQ4ir238y9qkk2HsrerZj4=';
+               'sha256-KVKdrO4/Stsv3MebsujP1mK4m6U4xnjdBF98GQDd4SQ=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -6918,6 +6918,9 @@ function validateAndRepairSchedule(raw, branchIds) {
       ...(typeof e.comments === 'string' && e.comments !== '' ? { comments: e.comments } : {}),
       ...(e.reusable === true ? { reusable: true } : {}),
       ...(e.inbox === true ? { inbox: true } : {}),
+      // The vision link the task carried when it was sent, the same shape a node
+      // holds; absent when unset so an older entry keeps its content hash.
+      ...(e.vision === 'none' || isValidNodeId(e.vision) ? { vision: e.vision } : {}),
       anchor: e.anchor,
       repeat: repairScheduleRepeat(e.repeat),
       end: repairScheduleEnd(e.end),
@@ -15383,6 +15386,7 @@ async function transferFromPrevWeek(pickIds, prepareCopy) {
 
   const oldToNew = new Map();
   const newNodes = [];
+  const destById = new Map(weekData.nodes.map(n => [n.id, n]));
 
   // 1. Create mapping and new node objects (top-down)
   oldIds.forEach(oldId => {
@@ -15392,6 +15396,15 @@ async function transferFromPrevWeek(pickIds, prepareCopy) {
     const existing = findReuseTarget(c, weekData.nodes, destParentId, lookup);
     if (existing) {
       oldToNew.set(oldId, existing.id);
+      // A same-named destination with no link of its own takes the source's own
+      // value, so what a carried child inherited from it still resolves. An own
+      // value there is a decision and is never overwritten, and a destination
+      // whose effective link already is the source's needs no anchor of its own.
+      if (existing.type === 'activity' && existing.vision === undefined && c.vision !== undefined &&
+          effectiveVisionLink(existing, destById) !== c.vision) {
+        existing.vision = c.vision;
+        touchNode(existing.id);
+      }
     } else {
       const id = genId();
       const newNode = {
@@ -15576,6 +15589,11 @@ function plantOccurrence(ctx, entry, date, dayIndex) {
     ...(entry.comments ? { comments: entry.comments } : {}),
     // Back into the tray: a date never decided where the task belongs.
     ...(entry.inbox === true ? { inbox: true } : {}),
+    // Own value only when the host it lands under does not already give the
+    // entry's link: decided from the entry and this record alone, so two devices
+    // planting the same occurrence agree.
+    ...(entry.vision && effectiveVisionLink({ id, parent: host.id }, ctx.byId) !== entry.vision
+      ? { vision: entry.vision } : {}),
     children: [],
     schedId: entry.id, schedDate: date,
     _ts: stamp,
@@ -16158,6 +16176,17 @@ async function moveNodeToWeek(nodeId, { offset = 1, takeSnap = true, day } = {})
       // A moved example task is the user's own now - the demo cleanup on merge
       // must not strip it from the destination.
       delete newNode._demo;
+      // The moved root leaves the ancestor that may have given it its link. When
+      // it only inherited, the effective link becomes its own value, unless the
+      // parent it lands under gives the same one already. A day or tick leaf has
+      // no link of its own (it follows its parent), so it is left alone.
+      if (n.id === nodeId && newNode.vision === undefined && !newNode.dayChild && !newNode.tickChild) {
+        const carried = effectiveVisionLink(base, nodeMap);
+        if (carried !== null &&
+            effectiveVisionLink({ id: newId, parent: newNode.parent }, nextById) !== carried) {
+          newNode.vision = carried;
+        }
+      }
       nextData.nodes.push(newNode);
       nextById.set(newId, newNode);
       addedIds.push(newId);
@@ -16228,6 +16257,23 @@ async function moveNodeToWeek(nodeId, { offset = 1, takeSnap = true, day } = {})
       }
       // A day leaf joins its siblings in Mon-Sun order, as Reschedule keeps them.
       sortDayChildren(parentInNext, nextLookup);
+    }
+
+    // A day or tick leaf has no link of its own and follows its parent, so when
+    // it lands under a parent that does not give the link it had here (a merged
+    // same-named task, or a shell built beneath a link-less destination), the
+    // link goes on that parent: the name-merge fill rule, an own value is never
+    // overwritten. Writing it on the leaf would break rule L2.
+    if ((live.dayChild || live.tickChild) && !leafAny) {
+      const carried = effectiveVisionLink(live, nodeMap);
+      const landed = nextById.get(nodeNewId);
+      if (carried !== null && landed && effectiveVisionLink(landed, nextById) !== carried &&
+          parentInNext.vision === undefined) {
+        parentInNext.vision = carried;
+        parentInNext._ts = Date.now();
+        delete parentInNext._demo;
+        touchDest(parentInNext);
+      }
     }
 
     // The destination parents gained a child, so their outcome is re-derived
@@ -22609,6 +22655,7 @@ function sendNodeToDate(nodeId, options) {
   }
 
   const stamp = Date.now();
+  const visionByLeaf = new Map(leaves.map(leaf => [leaf.node.id, effectiveVisionLink(leaf.node, nodeMap)]));
   const entries = leaves.map(leaf => ({
     id: genId(),
     label: scheduleEntryLabel(leaf.node.label),
@@ -22620,6 +22667,9 @@ function sendNodeToDate(nodeId, options) {
     ...(typeof leaf.node.comments === 'string' && leaf.node.comments !== '' ? { comments: leaf.node.comments } : {}),
     ...(leaf.node.reusable ? { reusable: true } : {}),
     ...(leaf.node.inbox ? { inbox: true } : {}),
+    // The effective link, not only the own one: the entry is detached from the
+    // ancestors that may have given it, and the path rebuilds them without it.
+    ...(visionByLeaf.get(leaf.node.id) ? { vision: visionByLeaf.get(leaf.node.id) } : {}),
     anchor,
     repeat: unit ? { every, unit } : null,
     end,
