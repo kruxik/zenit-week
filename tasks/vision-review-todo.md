@@ -1,0 +1,135 @@
+# TODO - Vision review
+
+Plan: `tasks/vision-review-plan.md` · Spec: `docs/specs/vision-review.md` · Branch: `feature/vision-loop`
+
+Order: **R1 to R6, strictly in sequence, after vision-link L7.** Check off only when AC and verification both pass. Anything decided beyond the spec goes under the slice as "Deviations and decisions".
+
+House rules for every slice: single file; no em dash anywhere; no `innerHTML` with user data; no native dialogs; EN and CS strings in the same edit (Czech in informal address); sibling first for every control; `npm run csp` after any inline-script edit; never edit a design-system baseline list, loosen an assertion or delete a test. New functions a test needs are exported through the destructuring list in `tests/setup.js`.
+
+---
+
+## R1 - Compatibility (logic only) <- regression cliff
+
+- [ ] T1.1 - `tests/vision-compat.test.js`, C1 first: a frozen copy of today's rules inside the test (the current `VISION_NODE_FIELDS` allow-list and three-value horizon normalisation) applied to a record carrying `horizon: '3m'`, `horizonAt` and an unknown field; saved without bumping `_ts`; merged back with `mergeWeekData` as the remote side. The test asserts and documents the loss.
+- [ ] T1.2 - `VISION_WEEK_ONLY_FIELDS`: the explicit deny-list. Enumerate every field the week code writes on a node (grep the node writers: `insertChildTask`, `createTickChild`, day leaves, `materialiseWeek`, transfers, `setStatus` bodies, Quick add): at least `done`, `doneAt`, `donedOn`, `unplanned`, `unplannedAt`, `reusable`, `dayChild`, `dayIndex`, `tickChild`, `tickIndex`, `val`, `max`, `ticks`, `schedId`, `schedDate`, `inbox`, `vision`, plus whatever the grep adds. `_demo` keeps its current rule (kept on an untouched example intention only).
+- [ ] T1.3 - `stripVisionNode` (C2): delete the deny-list, keep every other field untouched; keep an unknown `horizon` string as stored; the typed checks on the fields the Vision knows (`collapsed`, `dropped`, `achieved`, their timestamps) stay.
+- [ ] T1.4 - Readers are inert on an unknown horizon: `effectiveHorizon`, `canBeAchieved`, `visionHorizonIcon`, `horizonFilterMatchSet`, `projectIntention` treat it as no horizon and never index `HORIZON_ICONS` or an i18n key with it.
+- [ ] T1.5 - C2 tests in the same file: an unknown horizon and unknown fields survive `validateAndRepairVision`, `saveVision` + `loadVision`, and a `mergeWeekData` round trip; every field of the deny-list is still stripped; a week node moved in by hand still lands as a usable intention.
+- [ ] T1.6 - Existing tests: an assertion in `tests/vision-record.test.js` / `tests/vision-writes.test.js` changes only where it asserts that an unknown horizon or unknown field is removed; list each changed assertion below.
+- [ ] T1.7 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** the loss under the old rules is on record as a test; from this commit on a vision record keeps what the build does not know, and still sheds the week's machinery.
+**Verify:** `npm test`. No visual change.
+
+### CHECKPOINT 1 - reviewer passes before R2
+
+---
+
+## R2 - Rolling horizons
+
+- [ ] T2.1 - Values: `VISION_HORIZONS = { '3m', '12m', 'years', 'someday' }`; `LEGACY_HORIZON = 'year'`; `HORIZON_WINDOW_DAYS = { '3m': 92, '12m': 365 }`; one helper (`isGoalHorizon(h)`) true for the four values and the legacy one, used by `effectiveHorizon` and through it `canBeAchieved` (G1).
+- [ ] T2.2 - `horizonAt` added to `VISION_NODE_FIELDS`; `stripVisionNode` deletes it when the node has no horizon (H5); never invented by a validator (H4).
+- [ ] T2.3 - `applyHorizon(id, horizon)`: a real change sets `horizonAt` to now in the same `touchNode`; clearing deletes it (H1). `setHorizon` keeps its no-op on the current value (no restamp) and accepts only the four values or none; `year` is never written.
+- [ ] T2.4 - The filter stamp on a new intention in `applyLabelEdit` goes through the same stamp (`horizonAt` set); a legacy node shown under *Within a year* does not hand `year` or anything else to a new child by mistake: a new intention under the `12m` filter takes `12m` unless it already inherits a goal horizon that the filter shows.
+- [ ] T2.5 - `isHorizonDue(node, now = Date.now())` (H3, H4): own `3m` / `12m`, valid `horizonAt`, now past stamp plus window; never for an inherited horizon, a let-go or an achieved node, or a missing stamp.
+- [ ] T2.6 - `applyExtendHorizon(id)` + `extendHorizon(id)` (H6): restamp `horizonAt`, keep the horizon; refused unless the node has `3m` or `12m` of its own; one vision undo step; toast.
+- [ ] T2.7 - Sprite: `icon-calendar-event` (for `12m`) and the clock used for the due badge if the sprite has none. `HORIZON_ICONS`: `3m` calendar-bolt, `12m` calendar-event, legacy `year` calendar-bolt.
+- [ ] T2.8 - Map badges in `makeNodeGroup` and the width measure: legacy node wears calendar-bolt plus the small question mark the no-horizon badge uses (G2); a due goal wears one more right-hand badge, a small clock in the muted colour, next to its horizon badge (2.4). Nothing else changes on the node.
+- [ ] T2.9 - Filter: `HORIZON_FILTER_ORDER = ['3m', '12m', 'years', 'someday', 'none']`; `horizonFilterMatchSet` shows a legacy node under `12m` (G3); the filter menu and button face; hotkeys `1` to `5` on the Vision with the existing rules.
+- [ ] T2.10 - Context menu: HTML items `ctx-horizon-3m`, `ctx-horizon-12m` (siblings of the existing ones), `ctx-horizon-year` removed with its listener; `showContextMenu` offers the four values and *No horizon*, hides the current one, and on a legacy node offers all four (G4).
+- [ ] T2.11 - i18n: `menu.horizon.3m`, `menu.horizon.12m`, `horizon.3m`, `horizon.12m`, legacy `horizon.year` kept for reading, Czech `someday` becomes *Jednoho dne* in both key families, `toast.horizonExtended`; keys of removed items deleted from both languages.
+- [ ] T2.12 - Seed (G6): `assets/playground-seed.json` vision rewritten to current values (quarter-sized steps `3m`, year goals `12m`), then `node scripts/inject-playground-seed.mjs`; `addVisionExamples` stamps `horizonAt` with the seed time.
+- [ ] T2.13 - Bridge: `set_horizon` enum `3m, 12m, years, someday, none`; `year` answers `bad_args` naming `3m` and `12m`; `projectIntention` returns `horizon` as stored for the four values and `year` (anything else `null`), plus `horizonAt` and `due`; tool docs; `npm run mcp:baseline`.
+- [ ] T2.14 - Docs: `docs/specs/vision-canvas.md` (horizon values, `horizonAt`, pointer to this spec), `CLAUDE.md` data model block, Help's horizon row.
+- [ ] T2.15 - `tests/vision-horizons.test.js` (spec section 8, row 2): H1 to H6; due at window plus one day and not at window minus one day with an injected clock; inherited never due; G1 to G5; filter order and `1` to `5`; menu items per current value. `tests/vision-horizon-filter.test.js` and `tests/vision-achieved.test.js` updated only where they name the old values; list every other test file touched and why.
+- [ ] T2.16 - `npm test` + `npm run validate` + `npm run csp` green; `tests/onboarding-vision.test.js` and `tests/vision-seed.test.js` pass with the rewritten seed.
+
+**AC:** a horizon is a window that starts when it is set; a goal whose window passed wears a quiet clock; "This year" is readable everywhere, writable nowhere, and asks to be decided.
+**Verify:** browser on localhost, light and dark: set each horizon from the menu, filter with `1` to `5`, check a legacy node (seed one through the console on localhost only) and a due node (stamp in the past).
+
+### CHECKPOINT 2 - reviewer passes (browser) before R3
+
+---
+
+## R3 - History record (logic only)
+
+- [ ] T3.1 - `VISION_HISTORY_KEY = 'vision-history'`, `emptyVisionHistory()` (`{ snapshots: [], lastReviewAt: null, current: null }`), beside `loadVision` / `saveVision`.
+- [ ] T3.2 - `validateAndRepairVisionHistory(raw)`: drops a snapshot with no `id`, no valid `at` or no node array and never repairs inside one (P3), dedupes by `id`, keeps `extra` as it is; `lastReviewAt` a valid ISO date or `null`; `current` valid (`id`, `startedAt`, finite `updatedAt`, `decisions` an object whose values are the six known words, keys valid node ids) or `null`.
+- [ ] T3.3 - `loadVisionHistory()` / `saveVisionHistory(data)`: IDB `misc` store, `savedAt`, peer-tab message, Drive push scheduled, bridge notification hook left as a named call for R6. An in-memory copy (`visionHistory`) is loaded at boot after the week (not blocking it) and kept current by save and merge.
+- [ ] T3.4 - `mergeVisionHistory(local, remote)`: S1 union of snapshots by `id` (a local snapshot is never replaced by a remote one with the same id), ordered by `at`; S2 the later `lastReviewAt`; S3 as written, including same-id decision union per key by higher `updatedAt` and the null-wins-only-when-finished rule.
+- [ ] T3.5 - Drive: file `zenit-week-vision-history.json`; `syncVisionHistoryToDrive` / `syncVisionHistoryFromDrive` as the vision twins (self-echo hash guards, `appProperties`, `forgetOn404`, failures logged, never a week sync failure); `_wKeyForDriveFileName`; `pollDriveChanges` routing; `initDriveSync` first pull; the content hash ignores `savedAt`.
+- [ ] T3.6 - Peer tabs: the `tabChannel` receiver merges a peer's history save from IDB.
+- [ ] T3.7 - `exportAllData` adds `visionHistory` beside `vision`; `importAllData` validates and writes it; a bundle without the key leaves the local record alone.
+- [ ] T3.8 - Sign-out (`signOutAndClear`), reset and `devResetApp` clear it wherever they clear the vision; grep `VISION_STORAGE_KEY` and decide every site.
+- [ ] T3.9 - `tests/vision-history.test.js` (spec section 8, row 3): validator, S1 to S3 (each branch of S3), snapshot immutability across a merge, export / import, reset clears, file name mapping, hash guards, changes-feed routing.
+- [ ] T3.10 - `npm test` + `npm run validate` + `npm run csp` green; `tests/vision-sync.test.js` unmodified.
+
+**AC:** a history record exists, validates, merges by the three rules, syncs as its own Drive file and leaves with the user's data on sign-out and reset. Nothing reads it yet.
+**Verify:** `npm test`.
+
+### CHECKPOINT 3 - reviewer passes before R4
+
+---
+
+## R4 - The walk-through
+
+- [ ] T4.1 - `visionReviewOrder(record)`: open intentions depth first, branch by branch in drawn order, parents before children; let-go and achieved skipped with their place in the order (their open children are still walked unless let go by cascade). `visionReviewPending()`: the order minus ids holding a decision in `current.decisions`.
+- [ ] T4.2 - `startVisionReview()`: Vision in view only; when `snapshots` is empty, first `takeVisionSnapshot('before-first-review')`; creates `current` (`id` from `genId()`, `startedAt`, `updatedAt`, `decisions: {}`); saves; shows the first step. With a paused `current` it resumes instead.
+- [ ] T4.3 - `takeVisionSnapshot(kind, counts)` (part C): `id`, `at`, `kind`, `vision` (nodes after `validateAndRepairVision`, positions kept, `_ts` / `_posTs` and tombstones left out), `colors` (palette of each vision branch from `BRANCH_COLORS`), `counts` for `'review'`, `extra: {}`. Appended; nothing ever edits or deletes one.
+- [ ] T4.4 - The bar: `#vision-review-bar` in the banner slot, the structure and classes of `#next-step-nudge` (`.dialog-shell`, `.dialog-header`, `.dialog-title`, `.dialog-body`, `.dialog-actions`, `.btn`, `.btn.commit`, `.icon-btn`); title = branch colour dot + label (`textContent`) + position *7 / 42*; one muted hint line only when there is something to say (due, legacy, starving from `visionServing()` when present).
+- [ ] T4.5 - One step: focus the intention's branch (`focusedBranchId` through the existing focus function), bring the view to the node and pulse it as `show_task` does (`findInMindmap`).
+- [ ] T4.6 - Buttons by case (section 3.3): ordinary *Let go* · *Edit* · **Keep**; due goal *Let go* · *Extend* · **Achieved**; legacy `year` *No horizon* · *Within a year* · **Within 3 months** · *Let go* (the row wraps on a phone). The committing one wears `.commit` and answers Enter (not while typing, not while a dialog or menu is open).
+- [ ] T4.7 - `recordReviewDecision(id, decision)`: the single function that stores a decision (bumps `current.updatedAt`, saves the history, never a vision undo snapshot) and advances; the six answers call the existing writes first (`setStatus(id, 'dropped')`, `setStatus(id, 'achieved')`, `extendHorizon`, `setHorizon`, inline rename), then this. Let go skips the subtree through the order itself.
+- [ ] T4.8 - *Edit*: `startRenameNode(id)`; the step is decided when that edit commits or cancels (hook at the end of the inline edit for the node under review, not a timer).
+- [ ] T4.9 - `showNextStepNudge` returns early during a walk-through.
+- [ ] T4.10 - Pause: the X, Esc (one `ESC_DISMISSALS` entry ahead of the focus entry), and `switchView` leaving the Vision. The bar hides, `current` stays. Reload keeps it; reopening the Vision does not bring the bar back on its own.
+- [ ] T4.11 - Finish, when nothing is pending: `takeVisionSnapshot('review', counts)`, `lastReviewAt = now`, `current = null`, focus cleared, the closing dialog (dialog row, one *Done* `.btn.commit`) with the counts kept, edited, let go, achieved, extended (and horizon set) and the labels of goals achieved since the previous review (`achievedAt` later than the previous `lastReviewAt`), all through `textContent`.
+- [ ] T4.12 - Context menu on the Vision's center node: `ctx-vision-review` (*Review the vision* / *Projít vizi*; *Continue the review* / *Pokračovat v průchodu* when paused; hidden with no open intention) and `ctx-vision-review-discard` (*Discard the review* / *Zahodit průchod*, only while one exists, through `showAppConfirm` with `danger`): clears `current`, no snapshot, `lastReviewAt` untouched.
+- [ ] T4.13 - The bar follows the state: after a history merge or a peer save it re-reads `current` (a review finished or advanced elsewhere updates or hides the bar).
+- [ ] T4.14 - i18n: `menu.visionReview`, `menu.visionReviewContinue`, `menu.visionReviewDiscard`, `review.*` (buttons, hints, position, discard confirm, closing dialog rows); `en` and `cs`.
+- [ ] T4.15 - `tests/vision-review-walk.test.js` (spec section 8, row 4): order; skip rules; each answer's write and stored decision; let go skips the subtree; pause and resume across a reload (state from IDB); finish writes one snapshot, sets `lastReviewAt`, clears `current`; `before-first-review` taken once; discard; undo of a writing decision leaves the walk where it is; walk state is in no undo snapshot; no next-step nudge during a walk.
+- [ ] T4.16 - `npm test` + `npm run validate` + `npm run csp` green; design-system baselines untouched.
+
+**AC:** from the center node's menu the user walks every open intention once, answers each with one click, can stop and continue days later, and ends with a snapshot and a summary; with no agent connected.
+**Verify:** browser on localhost, light and dark, desktop and phone width: seed about 40 intentions, answer each kind, Esc, reload, continue, finish, read the closing dialog.
+
+### CHECKPOINT 4 - reviewer passes (browser) before R5
+
+---
+
+## R5 - The dot
+
+- [ ] T5.1 - `visionDotReason(now = Date.now())`: `'due'` (`lastReviewAt` older than 91 days; or none, at least 5 open intentions and the oldest `_ts` among the vision's nodes older than 91 days), `'paused'` (`current` not null), `'unopened'` (the vision holds at least one intention and `zenit-week-vision-opened` is older than 28 days or absent while the vision is older than 28 days), else `null`. Reads the vision through `visionLookup()` so it works from a week view.
+- [ ] T5.2 - `zenit-week-vision-opened` written (ISO) when the Vision view opens (`switchView` landing on the Vision); per device, never synced.
+- [ ] T5.3 - The dot on `#vtb-vision`: a class toggled on the existing button, drawn by a pseudo-element or child span in the accent colour variable; no text, count or animation; an accessible title on the button says why.
+- [ ] T5.4 - The center node on the Vision wears a small dot of its own while a review is due or paused (not for reason 3).
+- [ ] T5.5 - Refresh points, no timer: boot (after the history and the lookup load), history saved or merged, vision saved or merged, view switched, the day rollover check that already runs.
+- [ ] T5.6 - Help: the Vision section gains the horizons (windows), the due badge and the review, in both languages.
+- [ ] T5.7 - `tests/vision-review-dot.test.js` (spec section 8, row 5): the three reasons each on and off; nothing for an empty vision; opening the Vision clears reason 3 only; finishing or discarding clears 1 and 2.
+- [ ] T5.8 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** one quiet dot says it is time; ignoring it costs nothing; nothing else ever appears on its own.
+**Verify:** browser on localhost: set `lastReviewAt` and the opened stamp in the past through the console, see the dot on the button and on the center node, clear them by the documented paths.
+
+### CHECKPOINT 5 - reviewer passes (browser) before R6
+
+---
+
+## R6 - Agent surface
+
+- [ ] T6.1 - `read_vision_review` (resource `zenit://vision/review`, in `READ_TOOLS`): `{ lastReviewAt, due, inProgress, total, decided, pending: [{ id, label, branch, reason }], snapshots: [{ id, at, kind, counts }] }`; `pending` in walk order whether or not one is in progress; `reason` is `due`, `legacy-horizon`, `starving` or `open` (the bar's hint logic, shared).
+- [ ] T6.2 - `start_vision_review`: opens the Vision and calls `startVisionReview()`; returns row 1's resource.
+- [ ] T6.3 - `confirm_intention`: `id`; `recordReviewDecision(id, 'keep')`; `wrong_type` when no walk-through is in progress or the node is not an open pending intention.
+- [ ] T6.4 - Existing writes during a walk-through: `set_status dropped` / `achieved`, `rename_task`, `set_horizon` on a pending intention store `letgo` / `achieved` / `edit` / `horizon` through `recordReviewDecision` and advance the bar; outside a walk-through unchanged.
+- [ ] T6.5 - `extend_horizon`: `id`; `applyExtendHorizon`; stores `extend` in a walk-through; `wrong_type` without an own `3m` / `12m`.
+- [ ] T6.6 - `read_vision_snapshot` (resource `zenit://vision/snapshot/{id}`): the snapshot through `projectVision`, with `at` and `kind`; `not_found` for an unknown id.
+- [ ] T6.7 - Finish happens in the app when the last pending intention is decided, whoever decided; no tool finishes or discards.
+- [ ] T6.8 - Resource change notifications: a history save notifies `zenit://vision/review` (the `urisForVisionSaved` sibling in `mcp/core.js`).
+- [ ] T6.9 - `mcp/core.js`, `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_RESOURCE_DOCS`, `BRIDGE_INSTRUCTIONS`, `mcp/README.md` (the two sentences of section 6 row 10), `docs/specs/agent-bridge.md`; `npm run mcp:baseline`, diff read. **Never `npm run mcp:publish`.**
+- [ ] T6.10 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6.
+- [ ] T6.11 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** an agent can read what the review still asks, start it, confirm an intention the user confirmed in conversation, and read a snapshot; it cannot finish, discard or decide on its own.
+**Verify:** `npm test`; baseline diff read line by line.
+
+### CHECKPOINT 6 - reviewer passes; then the whole-branch review

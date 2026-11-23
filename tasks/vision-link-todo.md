@@ -1,0 +1,137 @@
+# TODO - Vision link
+
+Plan: `tasks/vision-link-plan.md` · Spec: `docs/specs/vision-link.md` · Branch: `feature/vision-loop`
+
+Order: **L1 to L7, strictly in sequence.** Check off only when AC and verification both pass. Anything decided beyond the spec goes under the slice as "Deviations and decisions".
+
+House rules for every slice: single file; no em dash anywhere; no `innerHTML` with user data; no native dialogs; EN and CS strings in the same edit (Czech in informal address); sibling first for every control; `npm run csp` after any inline-script edit; never edit a design-system baseline list, loosen an assertion or delete a test. New functions a test needs are exported through the destructuring list in `tests/setup.js`.
+
+---
+
+## L1 - Model (logic only) <- regression cliff
+
+- [ ] T1.1 - `validateAndRepair`: rule L2. Keep `vision` only on a node of `type: 'activity'` that is not a day leaf (`dayChild`), not a tick leaf (`tickChild`) and whose value is `'none'` or passes `isValidNodeId`; delete it anywhere else (branch, center, counter, managed leaves, any other value). Shape only: never check that the target exists (L5).
+- [ ] T1.2 - `effectiveVisionLink(node, byId)` beside `loadVision`: walk up through parents while they are activities, return the first own `vision` (an id or `'none'`), else `null`. Pure: takes the node map, never reads `nodeMap` or `weekData`. Guard against a parent cycle.
+- [ ] T1.3 - `resolveVisionLink(node, byId, visionById)`: the vision node, or `null` when the effective link is absent, `'none'`, or names nothing in `visionById` or a node that is not `type: 'activity'` (L4, L5). A let-go or achieved target still resolves.
+- [ ] T1.4 - Vision lookup for week views: `visionLookup()` returns a `Map` of id to vision node (from `weekData` while `isVisionInView()`, else the cached copy) or `null` while never loaded; `refreshVisionLookup()` loads it with `loadVision()`. Refresh from `saveVision`, `mergeRemoteVision`, `onPeerVisionSaved`, the import path, and clear on sign-out / reset / dev reset. First load is lazy after boot and never blocks opening a week.
+- [ ] T1.5 - `stripVisionNode` / `VISION_NODE_FIELDS` untouched; a test proves a vision node arriving with `vision` loses it (L3).
+- [ ] T1.6 - `tests/vision-link-model.test.js` (spec section 8, row 1): validator keeps a valid id and `'none'`, deletes anything else and deletes the field on branch, day leaf, tick leaf, counter; effective link through three levels; `'none'` stops inheritance; dangling resolves to unlinked and is **not** stripped; a vision branch is not a target; `mergeWeekData` carries the field on `_ts` both ways.
+- [ ] T1.7 - The pin: a week with no `vision` field anywhere validates and serializes byte-identically to before (compare `JSON.stringify` of `validateAndRepair` output against a fixture taken from the untouched code path, and the week content hash).
+- [ ] T1.8 - Docs: `CLAUDE.md` data model block gains `vision` with a one-line comment; `docs/specs/vision-canvas.md` marks non-goals 2 and 3 as lifted by `vision-link.md` and adds `vision` to the "never on a vision node" list.
+- [ ] T1.9 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** a week task can carry `vision` and it survives load, save and merge; nothing else can; the effective and resolved link follow section 2.2; a week without the field is byte-identical to today.
+**Verify:** `npm test`. No visual change anywhere.
+
+### CHECKPOINT 1 - reviewer passes before L2
+
+---
+
+## L2 - Carry between weeks (logic only)
+
+- [ ] T2.1 - Load the `schedule` skill (`.claude/skills/schedule/SKILL.md`) before touching schedule code.
+- [ ] T2.2 - `transferFromPrevWeek`: confirm the whole-node copy keeps `vision` for Transfer Unfinished and Transfer Reusable; in the name-merge branch (`findReuseTarget`) a destination with no own `vision` takes the source's own value (and is `touchNode`d in the destination record's terms, as the neighbouring merged fields are); an own destination value is never overwritten.
+- [ ] T2.3 - `moveNodeToWeek`: the moved root keeps its own value; a root that only inherited gets its **effective** link written as own before it is detached, unless the destination parent it merges under gives the same effective link.
+- [ ] T2.4 - `validateAndRepairSchedule`: optional `vision` (`'none'` or `isValidNodeId`), spread in only when set, exactly like `reusable`. An entry without it keeps its content hash (`scheduleContentHash`).
+- [ ] T2.5 - `sendNodeToDate` (entry creation): copy the task's **effective** link into the entry.
+- [ ] T2.6 - `materialiseWeek`: an occurrence planted from an entry carries the entry's `vision` as an own value.
+- [ ] T2.7 - `tests/vision-link-carry.test.js` (spec section 8, row 2): Transfer Unfinished, Transfer Reusable, move to next week, send to a date, a planted occurrence; name-merge fills an empty destination and never overwrites; an inherited link survives a move of the sub-task alone; an old entry's hash is unchanged.
+- [ ] T2.8 - `npm test` + `npm run validate` + `npm run csp` green. **`tests/transfer*.test.js` and `tests/schedule.test.js` pass unmodified.**
+
+**AC:** no carry path loses a link; no carry path invents one; schedule entries written before the field keep their hash.
+**Verify:** `npm test`.
+
+### CHECKPOINT 2 - reviewer passes before L3
+
+---
+
+## L3 - Name memory (logic only)
+
+- [ ] T3.1 - The index: a `Map` from the folded label to `{ vision, week, ts }` of the most recent anchor (M1: by week key, then `_ts`). Folding uses `foldLabel` on the same stripped label form `findReuseTarget` compares, so "Run 3x (Mo)" and "Run" meet.
+- [ ] T3.2 - Build (M2): lazily after boot (idle), from the week in memory plus the 8 weeks before `todayWeekKey()`, read with `loadWeekIDB` (read-only: no save, no materialise). Refresh when a week is saved (`saveWeek` tail, debounced or incremental for that week), on Drive merge and on a peer tab's week save. A read failure for one week logs and skips it.
+- [ ] T3.3 - `rememberedVisionLink(label)`: the remembered value, or `null` when the index is not ready, the folded label is empty, or a remembered id no longer resolves in `visionLookup()` (M5). `'none'` is returned as is.
+- [ ] T3.4 - Apply (M3, M4): in `applyLabelEdit` when `isNew`, on a week only, for a `type: 'activity'` that is not a managed leaf, after label magic, when `effectiveVisionLink` of the new node is `null`: write the remembered value as an own `vision` in the same undo step, no toast. Never on rename.
+- [ ] T3.5 - Confirm Quick add (`submitQuickAdd`) and the bridge's `add_task` reach the same hook through `createTask`; where one does not, route it there rather than writing a second hook.
+- [ ] T3.6 - `tests/vision-link-memory.test.js` (spec section 8, row 3): most recent anchor wins; `'none'` is remembered; no memory on rename; none when the parent already gives a link (id or `'none'`); an unready index gives nothing and breaks nothing; a dangling remembered id is not applied; undo of the creation removes node and link together.
+- [ ] T3.7 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** typing a task name that was an anchor in the last 8 weeks links it with no question, no toast and no delay; nothing else about creating a task changes.
+**Verify:** `npm test`.
+
+### CHECKPOINT 3 - reviewer passes before L4
+
+---
+
+## L4 - Week map: link by hand, anchor badge
+
+- [ ] T4.1 - `applyVisionLink(id, value)` (body: set an id or `'none'`, or delete on `null`; `touchNode`) and `setVisionLink(id, value)` (week only, activity that is not a managed leaf; no-op when unchanged; `takeSnapshot`, body, `saveMapRecord`, repaint, one toast *Linked to: {label}* / *Link cleared* / *Operations, no link*). Sibling to copy: `setHorizon` / `applyHorizon`.
+- [ ] T4.2 - Context menu: `ctx-vision-link` (*Vision link...* / *Vazba na vizi...*, icon `#icon-telescope`) in the menu HTML next to its nearest sibling item; `showContextMenu` hides it on branch, center, day leaf, tick leaf, counter, on the Vision, in the Agenda entry context where the sibling week-only items are hidden, and when the vision lookup holds no intention.
+- [ ] T4.3 - The picker dialog: `.dialog-shell` / `.dialog-header` / `.dialog-title` / `.dialog-body`, closed by its `.icon-btn` X (no Cancel: it configures a value), a `.field` filter on top, two fixed rows (*Operations, no link*; *Inherit* when an ancestor gives a link, else *Clear*, shown only when the task has an own value), then the vision as an indented list: branch rows (not selectable, colour dot) and open intention rows; let-go and achieved left out. The current choice is marked. Choosing writes through `setVisionLink` and closes. Every label through `textContent`. Esc closes it (one entry in `ESC_DISMISSALS`, placed with the other dialogs).
+- [ ] T4.4 - Anchor badge: `#icon-telescope` in the `rightIcons` list of `makeNodeGroup` for a week activity whose **own** link resolves; the same condition added to the right-hand badge count in the node width measure, so the label stays centred. None for inherit-only, `'none'`, dangling, or while the lookup is `null`.
+- [ ] T4.5 - `updateNodeUI` / repaint: a link write and the lookup becoming ready both repaint the affected nodes (a full `renderIfVisible()` is acceptable: the badge changes node width).
+- [ ] T4.6 - i18n: `menu.visionLink`, `visionLink.title`, `visionLink.filter`, `visionLink.operations`, `visionLink.inherit`, `visionLink.clear`, `toast.visionLinked`, `toast.visionLinkCleared`, `toast.visionLinkNone`, `help.vision.link`; `en` and `cs`.
+- [ ] T4.7 - Help panel: one row under the Vision section explaining the link (the starving mark is added to the same row in L5).
+- [ ] T4.8 - No hotkey: confirm the keydown handler gains nothing.
+- [ ] T4.9 - `tests/vision-link-ui.test.js`, part 1 (spec section 8, row 5): menu gating per node type and per record; the picker writes one undo step and one toast; no-op on the same value; badge conditions (own resolving yes; inherit, `'none'`, dangling no).
+- [ ] T4.10 - `npm test` + `npm run validate` + `npm run csp` green; `tests/design-system.test.js` passes with its baseline lists untouched.
+
+**AC:** a task can be linked, set to operations and cleared from its context menu in one undo step; an anchor wears the telescope and its label stays centred with any other badges; a user with an empty vision never sees the menu item.
+**Verify:** browser on `http://localhost:3000/zenit-week.html`, light and dark: link a task, check the badge beside a comment badge and a priority icon, undo, filter the picker.
+
+### CHECKPOINT 4 - reviewer passes (browser) before L5
+
+---
+
+## L5 - Serving on the Vision
+
+- [ ] T5.1 - `computeVisionServing(now = new Date())`: async; reads the vision (memory when in view, else `loadVision()`) and the weeks of the lookback (memory for the week in memory, else `loadWeekIDB`); returns `{ byId: Map(id -> { done4w, rollup4w, lastServedWeek, starving }), anyLink }`. Window: the current calendar week and the 3 before; lookback: 12 weeks, both anchored on today. A done leaf is a done node that `computeWeekStats` would count as a leaf (reuse its leaf test: extract it into a shared helper if it is inline; do not copy it). A week that fails to read logs and counts as empty.
+- [ ] T5.2 - Starving (section 4.2, rules 1 to 5), computed in the same pass: critical, open, `rollup4w === 0`, parent not starving, and at least one resolving link anywhere in the lookback.
+- [ ] T5.3 - Cache and invalidation: one cached result (`visionServing()` returns it or `null`); recompute (debounced) when the vision is saved or a week inside the lookback is saved (local save, Drive merge, peer tab); redraw the Vision only when it is in view and a number changed. Never stored in a record (boundary 3).
+- [ ] T5.4 - Sprite: add `icon-hourglass-empty` (Tabler outline, as the neighbouring symbols).
+- [ ] T5.5 - Starving badge: in the `rightIcons` row of `makeNodeGroup` beside the horizon badge, in the existing warning colour variable; same condition in the width measure. Not on let-go or achieved.
+- [ ] T5.6 - Serving line: `servingLineText(node)` appended as a last label line in `nodeDisplayLabel` exactly where `achievedDateText` is appended (so `computeLayout` measures it), drawn in the muted text colour. Shown only on a direct target of a link in the lookback or on a starving node; wording per section 5.2 row 2; never on let-go or achieved; never while editing the node.
+- [ ] T5.7 - i18n (with plural-safe wording in Czech): `vision.serving.thisWeek`, `.lastWeek`, `.weeksAgo`, `.lastServed`, `.nothing`; Help row from L4 gains the starving mark.
+- [ ] T5.8 - `tests/vision-serving.test.js` (spec section 8, row 4): `done4w`, `rollup4w`, `lastServedWeek` over a four-week fixture; tick and day leaves count one each; the window is anchored on an injected today, not on `currentWeekKey`; starving rules 1 to 5 each on and off, including "no link anywhere means no mark and no line"; a failing week read counts as empty.
+- [ ] T5.9 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** opening the Vision shows which critical intentions received nothing for 4 weeks and, on linked intentions, how much and when; a user with no links sees a Vision identical to today's.
+**Verify:** browser on localhost: link an anchor, add a sub-task, mark it done, open the Vision and read the line; clear the link and see it go; make a critical intention and check the mark appears only once another link exists.
+
+### CHECKPOINT 5 - reviewer passes (browser, numbers against a hand count) before L6
+
+---
+
+## L6 - Add to week + Stats block
+
+- [ ] T6.1 - `ctx-add-to-week` (*Add to this week* / *Přidat do týdne*) in the menu HTML; shown only on the Vision, on an open intention (not let-go, not achieved, not a branch).
+- [ ] T6.2 - `addIntentionToWeek(id)`: read the intention's label (first line only) and its vision branch label **before** the swap; `await switchView('mindmap')`; continue only if the week is in view (`!isVisionInView()`); pick the week branch whose `foldLabel` equals the vision branch's, else the first branch; `takeSnapshot`, `createTask` (label magic applies), set `vision` to the intention id through `applyVisionLink`, save, then reveal and pulse as `show_task` does (`findInMindmap`). One week undo step.
+- [ ] T6.3 - Stats: `_computeSummarySignature()` includes `vision`; `computeVisionShare()` (pure over the week in view + `visionLookup()`): done weight whose link resolves against the rest of the done weight, with `getPriorityWeight`, plus per vision branch shares.
+- [ ] T6.4 - `renderStatsPanel`: block *Vision and operations* / *Vize a operativa* built from the existing `_stats*` helpers (a two-band bar from `_statsBarSeg`, legend rows from `_statsLegendItem` with the branch colour dot); hidden entirely when the week has no resolving link. Read `docs/specs/stats-panel.md` first.
+- [ ] T6.5 - i18n: `menu.addToWeek`, `stats.vision.title`, `stats.vision.vision`, `stats.vision.operations`, `toast.addedToWeek` (if a toast is the sibling pattern for a cross-view action; otherwise none).
+- [ ] T6.6 - `tests/vision-link-ui.test.js`, part 2: Add to week lands on the Mindmap, in the matching branch (and in the first branch without a match), linked, undoable with one Ctrl+Z, and never writes the vision record; menu gating; Stats block hidden without links and showing the hand-computed share with them.
+- [ ] T6.7 - `npm test` + `npm run validate` + `npm run csp` green; `tests/stats.test.js` and `tests/summary.test.js` unmodified.
+
+**AC:** one menu click turns an intention into a linked week task the user can undo; the Stats view shows the vision share of the done work only when there is one.
+**Verify:** browser on localhost: Add to week from an intention, Ctrl+Z; mark linked and unlinked tasks done and compare the Stats bar with a hand count.
+
+### CHECKPOINT 6 - reviewer passes (browser) before L7
+
+---
+
+## L7 - Agent surface
+
+- [ ] T7.1 - Read `docs/specs/agent-bridge.md` and `docs/specs/mcp-updates.md` first.
+- [ ] T7.2 - `projectTask`: `vision` is `null`, `{ id, label, inherited }` for a resolving link, or `{ none: true, inherited }`; dangling projects as `null`; with the lookup not loaded, `null`.
+- [ ] T7.3 - `add_task`: optional `vision` (an intention id or `'none'`); an id that is not a vision intention answers `bad_args`; refused on the Vision. Without it sources 1 and 3 apply (already true after L3; an explicit value wins over name memory).
+- [ ] T7.4 - `set_vision_link` (new): `id`, `vision` (id, `'none'` or `null`); `check` / `apply` through `applyVisionLink`; no-op rule as `set_priority`; `wrong_type` on a branch, a managed leaf or a vision node; `not_in_view` as the other node tools; agent toast.
+- [ ] T7.5 - `projectIntention`: `served: { done4w, rollup4w, lastServedWeek, starving }` from the serving cache, `null` while not computed. `read_vision` triggers a computation when none is cached so the first read is not empty-handed.
+- [ ] T7.6 - `vision_activity` (new, read): `id` optional, `weeks` default 4, maximum 26; per intention the done leaves resolving to it or its descendants, `{ week, label, doneAt, taskId }`, newest first. Shares the per-week scan with `computeVisionServing` (one function walks a week's done leaves; do not write a second walk).
+- [ ] T7.7 - `mcp/core.js` (`READ_TOOLS`), `mcp/server.js`, `BRIDGE_TOOL_DOCS`, `BRIDGE_INSTRUCTIONS` and `mcp/README.md`: the one sentence of section 6 row 6; `docs/specs/agent-bridge.md` section 8 updated.
+- [ ] T7.8 - `npm run mcp:baseline`; the diff of `mcp/baseline-manifest.json` holds only the new tool, argument and fields. **Never `npm run mcp:publish`.**
+- [ ] T7.9 - Tests in `tests/agent-bridge.test.js` and `tests/mcp-server.test.js` for every row of section 6 (added, none loosened).
+- [ ] T7.10 - `npm test` + `npm run validate` + `npm run csp` green.
+
+**AC:** the agent can read a task's link, set and clear it, add a linked task, and answer "what did I do for X this quarter" with one `vision_activity` read; nothing was published.
+**Verify:** `npm test`; baseline diff read line by line.
+
+### CHECKPOINT 7 - reviewer passes; vision-review may start
