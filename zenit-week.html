@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-KVKdrO4/Stsv3MebsujP1mK4m6U4xnjdBF98GQDd4SQ=';
+               'sha256-bZ/qjs3a0FhQbIPRnXoz8jpLki/F+9M7w6OfVCfPJDg=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -6599,7 +6599,7 @@ async function onPeerVisionSaved(msg) {
 // IndexedDB, so there is nothing to reconcile for them here.
 async function onPeerWeekSaved(msg) {
   const wk = msg.wk;
-  if (!isWeekInMemory(wk)) return;
+  if (!isWeekInMemory(wk)) { refreshNameMemoryWeekFromIDB(wk); return; }
   // Cheap convergence dedup: identical content signature means already merged.
   // This guard also terminates any A→B→A re-broadcast echo.
   if (msg.sig && msg.sig === _weekContentSig(weekData)) return;
@@ -7219,6 +7219,148 @@ function startVisionLookupWhenIdle() {
   else setTimeout(go, 3000);
 }
 
+// ─── Name memory (spec: docs/specs/vision-link.md, 3.1) ───────────────────────
+// A task created with no link of its own or inherited takes the link of the most
+// recent task of the same name that carries one. Nothing is stored or synced: the
+// index is derived from the weeks, so two devices converge because the weeks do.
+// Per week, folded label -> { vision, ts } of that week's best anchor (an own
+// `vision`, 'none' included); the weeks are kept apart so a save re-scans only
+// the week that changed and "most recent" (week key, then _ts) falls out of
+// reading them newest first.
+const NAME_MEMORY_WEEKS_BACK = 8;
+const _nameMemoryWeeks = new Map();
+let _nameMemoryReady = false;
+let _nameMemoryStarted = false;
+// Bumped by every reset: a build still reading when the index is dropped must
+// not fill the new one (the sibling of _visionLookupSeq).
+let _nameMemorySeq = 0;
+
+// The one label form findReuseTarget compares (_normLabel: day tags stripped,
+// trimmed, lowercased), used on both sides so a name carried by Transfer and a
+// name remembered here are one name. Not foldLabel: it falls back to the raw
+// text for a label that is only a day group, which would make two normalisers.
+function _nameMemoryScan(data) {
+  const found = new Map();
+  for (const n of (data && Array.isArray(data.nodes) ? data.nodes : [])) {
+    if (!n || n.type !== 'activity' || n.dayChild || n.tickChild || n._editing) continue;
+    if (typeof n.vision !== 'string' || !n.vision) continue;
+    const key = _normLabel(n.label);
+    if (!key) continue;
+    const ts = n._ts || 0;
+    const have = found.get(key);
+    if (!have || ts > have.ts) found.set(key, { vision: n.vision, ts });
+  }
+  return found;
+}
+
+// The weeks the index may hold: the 8 before the current calendar week, that
+// week, and the one in memory wherever it sits.
+function _nameMemoryKeeps(wk) {
+  const today = todayWeekKey();
+  return (wk >= offsetWeek(today, -NAME_MEMORY_WEEKS_BACK) && wk <= today) || isWeekInMemory(wk);
+}
+
+// Re-scan one week from data already in hand. Before the build starts there is
+// nothing to keep fresh: the build will read the week itself. Never throws, so a
+// save is never put at risk by the memory.
+function refreshNameMemoryWeek(wk, data) {
+  if (!_nameMemoryStarted) return;
+  try {
+    if (!_nameMemoryKeeps(wk)) { _nameMemoryWeeks.delete(wk); return; }
+    _nameMemoryWeeks.set(wk, _nameMemoryScan(data));
+    for (const k of [..._nameMemoryWeeks.keys()]) {
+      if (!_nameMemoryKeeps(k)) _nameMemoryWeeks.delete(k);
+    }
+  } catch (e) {
+    console.warn('[zenit-week] Name memory refresh failed:', e);
+  }
+}
+
+// The same for a week that is not in memory: read it, read-only. Used where a
+// peer tab saved a week this tab does not show.
+async function refreshNameMemoryWeekFromIDB(wk) {
+  if (!_nameMemoryStarted || !_nameMemoryKeeps(wk)) return;
+  let data;
+  try { data = await loadWeekIDB(wk); } catch (e) { console.warn('[zenit-week] Name memory read failed:', wk, e); return; }
+  if (data) refreshNameMemoryWeek(wk, data);
+}
+
+// The first build, after the first paint and off the creation path. Weeks that a
+// save already scanned are not read again. A read that fails skips that week.
+async function buildNameMemory() {
+  _nameMemoryStarted = true;
+  const seq = _nameMemorySeq;
+  const today = todayWeekKey();
+  const keys = [];
+  for (let i = 0; i <= NAME_MEMORY_WEEKS_BACK; i++) keys.push(offsetWeek(today, -i));
+  if (mapRecord.kind === 'week' && !keys.includes(currentWeekKey)) keys.push(currentWeekKey);
+  for (const wk of keys) {
+    if (_nameMemoryWeeks.has(wk)) continue;
+    let data;
+    // The week in memory is the freshest copy of itself, and holds a task linked
+    // a moment ago that no save has yet written.
+    if (isWeekInMemory(wk)) data = weekData;
+    else {
+      try { data = await loadWeekIDB(wk); } catch (e) { console.warn('[zenit-week] Name memory read failed:', wk, e); continue; }
+    }
+    if (seq !== _nameMemorySeq) return;
+    // A week not written yet reads as null: leave it unindexed so the save that
+    // writes it (the import's background pass) is what records it.
+    if (data && !_nameMemoryWeeks.has(wk)) _nameMemoryWeeks.set(wk, _nameMemoryScan(data));
+  }
+  if (seq !== _nameMemorySeq) return;
+  _nameMemoryReady = true;
+}
+
+// Forget everything and stop keeping fresh: used where the weeks are replaced
+// without a reload (import), so another user's names are not left behind. The
+// caller restarts the build.
+function resetNameMemory() {
+  _nameMemorySeq++;
+  _nameMemoryWeeks.clear();
+  _nameMemoryReady = false;
+  _nameMemoryStarted = false;
+}
+
+function startNameMemoryWhenIdle() {
+  const go = () => { buildNameMemory().catch(() => {}); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 8000 });
+  else setTimeout(go, 4000);
+}
+
+// The link a new task of this name would take, or null: the index is not ready,
+// the name folds to nothing, or the remembered intention is gone (M5). 'none' is
+// a remembered answer and comes back as it is.
+function rememberedVisionLink(label) {
+  if (!_nameMemoryReady) return null;
+  const key = _normLabel(label);
+  if (!key) return null;
+  for (const wk of [..._nameMemoryWeeks.keys()].sort().reverse()) {
+    // A week that slid out of the window at a calendar rollover no longer counts.
+    if (!_nameMemoryKeeps(wk)) continue;
+    const hit = _nameMemoryWeeks.get(wk).get(key);
+    if (!hit) continue;
+    if (hit.vision === 'none') return 'none';
+    const lookup = visionLookup();
+    const target = lookup && lookup.get(hit.vision);
+    return target && target.type === 'activity' ? hit.vision : null;
+  }
+  return null;
+}
+
+// M3 and M4: on creation only, once label magic has run, when neither the task
+// nor an ancestor gives a link. Written as an own value inside the creation's own
+// undo step, with no toast.
+function applyRememberedVisionLink(nodeId) {
+  const node = findNode(nodeId);
+  if (!node || node.type !== 'activity' || node.dayChild || node.tickChild) return;
+  if (effectiveVisionLink(node, nodeMap) !== null) return;
+  const remembered = rememberedVisionLink(node.label);
+  if (remembered === null) return;
+  node.vision = remembered;
+  touchNode(nodeId);
+}
+
 // The vision twin of saveWeek. Strips week fields from the record in place
 // (createTask and friends write `done: false` and the like on every node they
 // make, and none of it may reach a vision node), stamps it, writes it, schedules
@@ -7379,6 +7521,8 @@ function reopenWeekIntoView(week) {
   rebuildNodeMap();
   syncBranchConfig();
   relabelDemoNodes(); // a language switched while the Vision was in view
+  // While the Vision was in view this week may have been pruned or never scanned.
+  refreshNameMemoryWeek(currentWeekKey, weekData);
   bridgeNotifyView();
 }
 
@@ -8719,6 +8863,7 @@ async function _applySnapshot(raw) {
         liveNext.crdtVersion = (liveNext.crdtVersion || 0) + 1;
         _undoRedoForcePush.add(snapshot.nextWeekKey);
         await saveWeekIDB(snapshot.nextWeekKey, liveNext);
+        refreshNameMemoryWeek(snapshot.nextWeekKey, liveNext);
         scheduleDriveSync(snapshot.nextWeekKey);
         restoredNext = liveNext;
         nextWritten = true;
@@ -11214,6 +11359,7 @@ async function _commitRemoteMerge(wKey, mergedData, mergedJson, mergedHash, sche
   } catch (e) {
     console.error('[Drive] Failed to write merged data to IndexedDB:', e);
   }
+  refreshNameMemoryWeek(wKey, mergedData);
   // Keep the next-week snapshot cache in sync with what just landed in IDB.
   // saveWeek refreshes this (see saveWeek), but Drive-poll/peer merges write
   // via saveWeekIDB and bypass it. A stale cache makes undo/redo restore an
@@ -12783,6 +12929,9 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   // The undo stack describes data that no longer exists; replaying it would
   // write the discarded content straight back.
   clearAllUndoStacks();
+  // The weeks were just deleted; the names they carried go with them. Rebuilt
+  // once the fresh data is back and painted.
+  resetNameMemory();
   setSyncStatus('syncing', 'sync.msg.resyncing');
   await initDriveSync();
   // Re-read the displayed week: it was just deleted and re-fetched underneath us,
@@ -12791,6 +12940,7 @@ async function _handleResetTokenMismatch(remoteResetToken) {
   await loadSchedule();
   await loadAndRender(currentWeekKey);
   if (returnToVision) await switchView('vision');
+  startNameMemoryWhenIdle();
   startDrivePoll(currentWeekKey);
 }
 
@@ -14965,6 +15115,7 @@ async function saveWeek(wk, data) {
   // before put(), and commitEdit→startAddNode can push a placeholder editing
   // node into weekData before the IDB write actually runs.
   const persisted = { ...data, nodes: data.nodes.filter(n => !n._editing) };
+  refreshNameMemoryWeek(wk, persisted);
 
   audit('saveWeek', { wk, v: persisted.crdtVersion, nodes: persisted.nodes.length, tombs: persisted.tombstones.length });
   // Every edit of the open week lands here, whichever path made it (menu,
@@ -15071,7 +15222,9 @@ async function importWeekOnDemand(weekKey) {
   if (!_pendingImportData || !_pendingImportData.has(weekKey)) return false;
   const raw = _pendingImportData.get(weekKey);
   _pendingImportData.delete(weekKey);
-  await saveWeekIDB(weekKey, JSON.parse(raw));
+  const parsedOnDemand = JSON.parse(raw);
+  await saveWeekIDB(weekKey, parsedOnDemand);
+  refreshNameMemoryWeek(weekKey, parsedOnDemand);
   showImportProgress(weekKey);
   return true;
 }
@@ -15192,6 +15345,9 @@ async function importAllData(file) {
       await loadSchedule();
       // The import replaced the vision record too; the lookup read the old one.
       await refreshVisionLookup();
+      // Same for the name memory: it indexed the old weeks, 'none' answers
+      // included. Dropped now, rebuilt after the import is painted.
+      resetNameMemory();
       updateSvgFilters();
       updateColorDots();
       applyTranslations();
@@ -15203,6 +15359,7 @@ async function importAllData(file) {
       endPaint();
       fitMindmapView();
       if (returnToVision) await switchView('vision');
+      startNameMemoryWhenIdle();
       endReinit();
       traceMilestone('imported week painted');
       flowFinish('import foreground done');
@@ -15242,7 +15399,11 @@ async function importAllData(file) {
         const raw = _pendingImportData.get(wk);
         _pendingImportData.delete(wk);
         const parsedWk = safeParse(raw);
-        if (parsedWk) await saveWeekIDB(wk, parsedWk);
+        if (parsedWk) {
+          await saveWeekIDB(wk, parsedWk);
+          // The name memory may have been built before this week was written.
+          refreshNameMemoryWeek(wk, parsedWk);
+        }
         showImportProgress(wk);
       }
       setTimeout(() => importNext(i + 1), 0);
@@ -15796,6 +15957,9 @@ async function openWeekIntoView(wk) {
   }
   rebuildNodeMap();
   syncBranchConfig();
+  // The week in view is part of the name memory wherever it sits, and the week
+  // just left stops being: scanned here, before the first task is created in it.
+  refreshNameMemoryWeek(wk, weekData);
   // Keep the next-week cache aligned with the week we just navigated to, or a
   // later move/undo snapshot restores the wrong next-week record.
   await refreshNextWeekCache();
@@ -19455,6 +19619,8 @@ function applyLabelEdit(nodeId, label, { isNew = false, originalLabel = null, re
   } else if (node.type !== 'branch') {
     applyMagicLabel(nodeId);
   }
+  // Name memory: a new task of a remembered name takes its link. Never a rename.
+  if (isNew) applyRememberedVisionLink(nodeId);
 }
 
 function commitEdit(followUp = 'auto') {
@@ -33360,6 +33526,7 @@ window.addEventListener('load', async () => {
   initBridgeSettings();
   startBridgeWhenIdle();
   startVisionLookupWhenIdle();
+  startNameMemoryWhenIdle();
 
   if (_quietRestore && _quietRestore.hoveredNodeId && findNode(_quietRestore.hoveredNodeId)) {
     hoveredNodeId = _quietRestore.hoveredNodeId;

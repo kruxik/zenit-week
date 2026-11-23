@@ -520,6 +520,9 @@ _state.getActiveDayFilter = function() { return activeDayFilter; };
 _state.setAgendaActiveTab = function(v) { agendaActiveTab = v; };
 _state.getAgendaActiveTab = function() { return agendaActiveTab; };
 _state.setTodayWeekKey   = function(k) { _todayWeekKeyOverride = k; };
+_state.getLoadWeekIDB = function() { return loadWeekIDB; };
+_state.setLoadWeekIDB = function(f) { loadWeekIDB = f; };
+_state.resetNameMemory = function() { resetNameMemory(); };
 _state.setLastKnownDate = function(day, wk) { _lastKnownDay = day; _lastKnownWeekKey = wk; };
 _state.getLastKnownDate = function() { return { day: _lastKnownDay, weekKey: _lastKnownWeekKey }; };
 _state.clearTodayWeekKeyOverride = function() { _todayWeekKeyOverride = null; };
@@ -789,6 +792,10 @@ export const {
   visionLookup,
   refreshVisionLookup,
   _setVisionLookup,
+  rememberedVisionLink,
+  buildNameMemory,
+  refreshNameMemoryWeek,
+  refreshNameMemoryWeekFromIDB,
   mergeRemoteVision,
   onPeerVisionSaved,
   syncVisionToDrive,

@@ -72,15 +72,25 @@ House rules for every slice: single file; no em dash anywhere; no `innerHTML` wi
 
 ## L3 - Name memory (logic only)
 
-- [ ] T3.1 - The index: a `Map` from the folded label to `{ vision, week, ts }` of the most recent anchor (M1: by week key, then `_ts`). Folding uses `foldLabel` on the same stripped label form `findReuseTarget` compares, so "Run 3x (Mo)" and "Run" meet.
-- [ ] T3.2 - Build (M2): lazily after boot (idle), from the week in memory plus the 8 weeks before `todayWeekKey()`, read with `loadWeekIDB` (read-only: no save, no materialise). Refresh when a week is saved (`saveWeek` tail, debounced or incremental for that week), on Drive merge and on a peer tab's week save. A read failure for one week logs and skips it.
-- [ ] T3.3 - `rememberedVisionLink(label)`: the remembered value, or `null` when the index is not ready, the folded label is empty, or a remembered id no longer resolves in `visionLookup()` (M5). `'none'` is returned as is.
-- [ ] T3.4 - Apply (M3, M4): in `applyLabelEdit` when `isNew`, on a week only, for a `type: 'activity'` that is not a managed leaf, after label magic, when `effectiveVisionLink` of the new node is `null`: write the remembered value as an own `vision` in the same undo step, no toast. Never on rename.
-- [ ] T3.5 - Confirm Quick add (`submitQuickAdd`) and the bridge's `add_task` reach the same hook through `createTask`; where one does not, route it there rather than writing a second hook.
-- [ ] T3.6 - `tests/vision-link-memory.test.js` (spec section 8, row 3): most recent anchor wins; `'none'` is remembered; no memory on rename; none when the parent already gives a link (id or `'none'`); an unready index gives nothing and breaks nothing; a dangling remembered id is not applied; undo of the creation removes node and link together.
-- [ ] T3.7 - `npm test` + `npm run validate` + `npm run csp` green.
+- [x] T3.1 - The index: a `Map` from the folded label to `{ vision, week, ts }` of the most recent anchor (M1: by week key, then `_ts`). Folding uses `foldLabel` on the same stripped label form `findReuseTarget` compares, so "Run (Mo)" and "Run" meet (a stored "Run 3x" stays a separate name where days win, as in `findReuseTarget`).
+- [x] T3.2 - Build (M2): lazily after boot (idle), from the week in memory plus the 8 weeks before `todayWeekKey()`, read with `loadWeekIDB` (read-only: no save, no materialise). Refresh when a week is saved (`saveWeek` tail, debounced or incremental for that week), on Drive merge and on a peer tab's week save. A read failure for one week logs and skips it.
+- [x] T3.3 - `rememberedVisionLink(label)`: the remembered value, or `null` when the index is not ready, the folded label is empty, or a remembered id no longer resolves in `visionLookup()` (M5). `'none'` is returned as is.
+- [x] T3.4 - Apply (M3, M4): in `applyLabelEdit` when `isNew`, on a week only, for a `type: 'activity'` that is not a managed leaf, after label magic, when `effectiveVisionLink` of the new node is `null`: write the remembered value as an own `vision` in the same undo step, no toast. Never on rename.
+- [x] T3.5 - Confirm Quick add (`submitQuickAdd`) and the bridge's `add_task` reach the same hook through `createTask`; where one does not, route it there rather than writing a second hook.
+- [x] T3.6 - `tests/vision-link-memory.test.js` (spec section 8, row 3): most recent anchor wins; `'none'` is remembered; no memory on rename; none when the parent already gives a link (id or `'none'`); an unready index gives nothing and breaks nothing; a dangling remembered id is not applied; undo of the creation removes node and link together.
+- [x] T3.7 - `npm test` + `npm run validate` + `npm run csp` green.
 
 **AC:** typing a task name that was an anchor in the last 8 weeks links it with no question, no toast and no delay; nothing else about creating a task changes.
+
+### L3 deviations and decisions
+
+- Label form: `_normLabel` (day tags stripped, trimmed, lowercased) on both sides, the very function `findReuseTarget` uses, so there is one normaliser; `foldLabel` was rejected because it falls back to raw text for a label that is only a day group. `Nx` labels: label magic strips the count from the stored label before the hook runs, so "Run 3x" and "Run" meet; the count stays in the label only where days win or N is 1, and those are separate names, as in the name-merge. Alternative: strip `Nx` in the memory too; rejected, it would diverge from `findReuseTarget`.
+- Index kept per week (week key -> folded label -> best `{ vision, ts }`), newest week read first, instead of one flat Map: a save re-scans only its own week, and "week key, then `_ts`" needs no merge step.
+- Weeks kept: the 8 before today's week, today's week, and the week in memory wherever it is (a future week in view counts). Peer-tab saves of a week not in memory are re-read from IndexedDB, read-only; saves and Drive merges scan the data in hand, no read.
+- Quick add, the bridge's `add_task` and the map editor all end in `applyLabelEdit(..., { isNew: true })`; the one hook there serves them, no second hook.
+- The week in view is scanned in `openWeekIntoView` (and the weeks left are pruned there); undo of the next week and on-demand import refresh their week; import calls `resetNameMemory()` and restarts the build after the repaint.
+- Test seam: `tests/setup.js` exports `rememberedVisionLink`, `buildNameMemory`, `refreshNameMemoryWeek`, `refreshNameMemoryWeekFromIDB` and gains `_state.resetNameMemory`.
+- Round 2: the import's background pass and a reset from another device (`_handleResetTokenMismatch`) are covered (refresh per written week; reset then restart); a build carries a generation so a reset mid-read cannot fill the new index; `rememberedVisionLink` re-checks the window; `reopenWeekIntoView` re-scans its week; a week that reads as null is left unindexed instead of stored empty. The "Run 3x" wording of T3.1 is corrected: a stored "Run 3x" stays its own name, as in `findReuseTarget`.
 **Verify:** `npm test`.
 
 ### CHECKPOINT 3 - reviewer passes before L4
