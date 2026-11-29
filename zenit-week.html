@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-q1V1V3TMNk873sXUHL4UBXN8qb8cquIsDRWo6XcKB9c=';
+               'sha256-6+9uJ4XZzWuavbdQNTyb1ZZ5H+0iklg3pgAqZddQmr4=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -17998,19 +17998,50 @@ function nodeScreenPos(nodeId, positions = computeLayout()) {
 // track a growing label into one render per animation frame. Without this,
 // every keystroke fired a full SVG rebuild (computeLayout + all node groups +
 // edges + listeners), making typing unusable on low-end hardware.
-// Debounced full reflow during editing. resizeInlineInput() sizes/positions the
-// input overlay per keystroke (cheap), but the underlying SVG reflow (full
-// teardown + computeLayout + rebuild of all nodes/edges) is expensive on large
-// trees. The edited node is hidden in the SVG anyway, so the only thing the
-// reflow updates mid-edit is sibling positions shifting to make room - that can
-// wait until the user pauses typing. Fires once typing settles (~130ms idle).
+// Debounced reflow during editing. resizeInlineInput() sizes/positions the
+// input overlay per keystroke (cheap). The edited node is hidden in the SVG
+// anyway, so the only thing the map owes a keystroke is sibling positions
+// shifting to make room - that waits until the user pauses typing (~130ms idle)
+// and then only moves what is on screen (reflowEditLayout). The full rebuild
+// (teardown + rebuild of all nodes/edges) is kept for opening the editor.
 let _editRenderTimer = null;
 let _editRenderToken = 0;
 const EDIT_RENDER_DEBOUNCE_MS = 130;
+
+// What the SVG on screen was last laid out to, and how many times it has been
+// rebuilt. render() and repackLayout() write both; the edit reflow reads them to
+// tell "nothing moved" and "someone already rebuilt" apart from real work.
+let _drawnLayoutSig = null;
+let _renderCount = 0;
+
+// Everything a node's group and its two edges are drawn from. Two layouts with
+// the same signature put every pixel in the same place.
+function layoutSig(positions) {
+  let sig = '';
+  for (const id in positions) {
+    const p = positions[id];
+    sig += id + ':' + p.x + ',' + p.y + ',' + p.w + ',' + p.h + ',' + (p.bend || 0) + ';';
+  }
+  return sig;
+}
+
+// The reflow a keystroke asks for. Typing changes no structure - the edited node
+// was built (hidden) when the editor opened - so the most a keystroke can do is
+// move things: the map already on screen is repositioned, never rebuilt, and a
+// keystroke that moves nothing costs one sizing pass. Measured on a 355-node
+// week, a rebuild per pause was a 120-250 ms frozen frame after every letter
+// typed at a human pace, because 130 ms is shorter than the gap between keys.
+function reflowEditLayout() {
+  const positions = computeLayout();
+  if (layoutSig(positions) === _drawnLayoutSig) return;
+  repackLayout(positions);
+}
+
 function _scheduleEditRender(immediate = false) {
   clearTimeout(_editRenderTimer);
   _editRenderTimer = null;
   const myToken = ++_editRenderToken;   // supersedes any pending reflow, timer or frame
+  const rendersSeen = _renderCount;
   // Opening the editor (esp. a new node) reflows on the next task rather than
   // waiting out the typing debounce, or the input overlay visibly overlaps its
   // siblings. Ongoing keystrokes debounce - the layout slot is already reserved,
@@ -18034,7 +18065,13 @@ function _scheduleEditRender(immediate = false) {
     _editRenderTimer = null;
     // Guard: commit/cancel paths run render() themselves. If the user already
     // exited the edit, skip - otherwise we'd render redundantly.
-    if (editState) render();
+    if (!editState) return;
+    if (!immediate) { reflowEditLayout(); return; }
+    // Enter commits and opens the next task in one go: the commit's own deferred
+    // render lands first and already draws the new editor's slot, so a second
+    // rebuild here would only repeat it.
+    if (_renderCount !== rendersSeen) return;
+    render();
   };
   if (immediate) { afterNextPaint(run); return; }
   _editRenderTimer = setTimeout(run, EDIT_RENDER_DEBOUNCE_MS);
@@ -21463,6 +21500,8 @@ function render() {
 
   markMapGeometryChanged();
   _mapDirty = false;
+  _renderCount++;
+  _drawnLayoutSig = layoutSig(positions);
   document.body.classList.remove('app-loading');
   probeMark('render:end', document.querySelectorAll('.node-group').length + ' groups');
   endRender(document.querySelectorAll('.node-group').length + ' groups');
@@ -28184,12 +28223,13 @@ const VIEW_SLIDE_MS = 300;
 //
 // Returns the new layout, matching render(), and falls back to a full render
 // when there is no map on screen yet to repack.
-function repackLayout() {
+function repackLayout(positions = null) {
   const nodesLayer = document.getElementById('nodes-layer');
   const linesLayer = document.getElementById('lines-layer');
   if (!nodesLayer || !linesLayer) return render();
 
-  const positions = computeLayout();
+  // A caller that has just run computeLayout() hands it in (see nodeScreenPos).
+  if (!positions) positions = computeLayout();
   const at = (id) => positions[id];
 
   nodesLayer.querySelectorAll('.node-group[data-id]').forEach(g => {
@@ -28228,6 +28268,7 @@ function repackLayout() {
   applyFilters();
   updateSummary();
   markMapGeometryChanged();
+  _drawnLayoutSig = layoutSig(positions);
   return positions;
 }
 
