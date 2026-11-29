@@ -8,7 +8,8 @@ Thanks for taking a look. Zenit Week aims to stay simple, portable, and visually
 2. Open `zenit-week.html` in any modern browser - no server required for the app itself.
 3. To work on Google Drive sync locally, run `npx vercel dev` (or `vercel dev` if you have the CLI installed globally). You'll need a `.env.local` based on `.env.local.example` for the OAuth client secret. The app will be served at `http://localhost:3000/app` - Google allows OAuth on plain HTTP only for `localhost` / `127.0.0.1`. **Note:** don't add a `dev` npm script that wraps `vercel dev` - Vercel auto-detects it as the project's dev command and recurses into itself.
 4. To test sync from another device (phone, tablet, second laptop) or over HTTPS, use the ngrok tunnel workflow - see [Testing OAuth over HTTPS / cross-device](#testing-oauth-over-https--cross-device) below.
-5. To run the test suite and HTML validator:
+5. On a new development machine, run `npm run setup` once. It installs the dependencies, switches on the tracked git hooks in `.githooks/` (`npm install` keeps them on), fetches `.env.local` from 1Password when the `op` CLI is signed in (document `zenit-week .env.local`, or set `ZW_OP_ENV_DOCUMENT`), registers the dev MCP server with Claude Code and allows the ngrok site. Whatever it cannot do itself it lists as TODO; run it again after doing them. A new worktree (`git worktree add`) gets the gitignored files and `node_modules` from the main checkout through the `post-checkout` hook.
+6. To run the test suite and HTML validator:
 
    ```sh
    npm install         # only needed once

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#
+# .githooks/post-checkout (switched on by `npm install` via scripts/install-git-hooks.mjs)
+# Copies the gitignored local files (.env.local, NEXT, private/, ...) from the
+# main checkout into a newly created worktree and links node_modules.
+# Fires on every checkout; the guard restricts it to a fresh `git worktree add`.
+# Copies individual ignored FILES only - never recurses a directory, so tracked
+# files are never touched or clobbered.
+
+set -u
+
+prev="$1"; is_branch="$3"
+NULL="0000000000000000000000000000000000000000"
+
+# Only on a brand-new worktree (branch checkout from a null prior HEAD).
+[ "$is_branch" = "1" ] && [ "$prev" = "$NULL" ] || exit 0
+
+DEST="$(git rev-parse --show-toplevel)"
+SRC="$(cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)"
+[ "$DEST" = "$SRC" ] && exit 0   # never copy onto the main worktree
+
+# Paths to skip: regenerable/huge dirs, macOS cruft, nested git dirs.
+EXCLUDE='((^|/)node_modules/)|(^(\.next|\.turbo|dist|build|coverage|\.cache)/)|((^|/)\.DS_Store$)|((^|/)\.git/)'
+
+echo "worktree-init: copying ignored files  $SRC -> $DEST"
+count=0
+while IFS= read -r f; do
+  [ -f "$SRC/$f" ] || continue          # ignore symlinked dirs / vanished paths
+  mkdir -p "$DEST/$(dirname "$f")"
+  if cp -p "$SRC/$f" "$DEST/$f"; then
+    echo "  copied  $f"
+    count=$((count + 1))
+  else
+    echo "  WARN: failed to copy  $f" >&2
+  fi
+done < <(git -C "$SRC" ls-files --others --ignored --exclude-standard | grep -vE "$EXCLUDE")
+
+# node_modules (root and mcp/) is excluded from the copy above (too large to duplicate). Symlink
+# it instead so dev tooling resolves local bins in the worktree - without it
+# `npm run dev:tunnel` fails with "dotenv: command not found". Same machine +
+# same package-lock, so the shared install is correct.
+for nm in node_modules mcp/node_modules; do
+  if [ -d "$SRC/$nm" ] && [ ! -e "$DEST/$nm" ]; then
+    if ln -s "$SRC/$nm" "$DEST/$nm"; then
+      echo "  linked  $nm -> $SRC/$nm"
+    else
+      echo "  WARN: failed to link  $nm" >&2
+    fi
+  fi
+done
+
+echo "worktree-init: done ($count files, node_modules linked)"
+exit 0   # never fail the worktree creation
