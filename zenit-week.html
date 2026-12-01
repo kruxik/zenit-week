@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-EUGkq6aRaHzLzKYik9DCU8bEH1afoygvkX0pVyYIfYU=';
+               'sha256-3cze8cWvRcWdxRNfba1EgWJGvoyZoARoATPy5WBPCJE=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -1351,6 +1351,14 @@ function isProductionHost(hostname) {
 
   #lines-layer path {
     transition: opacity 0.3s ease;
+  }
+
+  /* A view or filter slide fades revealed nodes from its own rAF loop. A live
+     opacity transition underneath would be retargeted every frame and promote
+     each element to a composited layer (see animateViewSlide). */
+  #main-svg.view-sliding .node-group,
+  #main-svg.view-sliding #lines-layer path {
+    transition: none;
   }
 
   #main-svg {
@@ -29016,7 +29024,18 @@ function renderWeekPickerFold() {
 // rebuild the `d` (and its gradient coords). Newly revealed nodes/edges grow out
 // of their nearest still-visible ancestor. One rAF loop drives everything so
 // nodes and lines share a clock and never drift apart.
+// The slide in flight, so a switch pressed mid-slide (W tapped twice) can stop
+// it before starting its own: two loops would fight over the same transforms,
+// and the older one's end would re-enable transitions under the newer fade.
+let _activeSlide = null;
+
 function animateViewSlide(fromPos) {
+  if (_activeSlide) {
+    _activeSlide.cancelled = true;
+    _activeSlide.fadeIns.forEach(f => { f.el.style.opacity = ''; });
+    _activeSlide = null;
+    document.getElementById('main-svg')?.classList.remove('view-sliding');
+  }
   const nodesLayer = document.getElementById('nodes-layer');
   const linesLayer = document.getElementById('lines-layer');
   if (!nodesLayer || typeof nodesLayer.querySelectorAll !== 'function') return;
@@ -29024,18 +29043,21 @@ function animateViewSlide(fromPos) {
   const toPos = computeLayout(); // matches what render() just drew (new level)
   const originFor = (id) => nearestPlacedPos(fromPos, id);
 
-  // Newly revealed elements do not fade. They slide out of their nearest still
-  // visible ancestor and are painted at full opacity from the first frame.
+  // Newly revealed elements fade in while they slide out of their nearest still
+  // visible ancestor. The fade is written by this rAF loop, on the same eased
+  // clock as the slide, with every CSS opacity transition on the map switched
+  // off for the duration (#main-svg.view-sliding).
   //
   // Two earlier attempts are worth not repeating. Writing style.opacity per
-  // frame retargets a live CSS transition on every appearing element sixty
-  // times a second: 33.3 ms/frame for 360 elements at 6x CPU throttle, against
-  // an 8.3 ms idle floor. Handing the same fade to CSS - pin to 0 during setup,
-  // release to the target on the first frame - moved that cost off the main
-  // thread but onto the compositor, where it is far worse. A running opacity
-  // transition promotes its element to its own composited layer, and the tween
-  // rewrites every appearing element's transform (or its path `d`) on every
-  // frame, so each of those layers has to be re-rastered every frame.
+  // frame while `transition: opacity` was live retargeted a running CSS
+  // transition on every appearing element sixty times a second: 33.3 ms/frame
+  // for 360 elements at 6x CPU throttle, against an 8.3 ms idle floor. Handing
+  // the fade to CSS instead - pin to 0 during setup, release to the target on
+  // the first frame - moved that cost off the main thread onto the compositor,
+  // where it is far worse. A running opacity transition promotes its element to
+  // its own composited layer, and the tween rewrites every appearing element's
+  // transform (or its path `d`) on every frame, so each of those layers has to
+  // be re-rastered every frame.
   //
   // Traced on a Galaxy S22 Ultra, one Rocks -> Sand switch, 215 nodes and 215
   // edges with 386 of them appearing:
@@ -29043,20 +29065,17 @@ function animateViewSlide(fromPos) {
   //   transitions dormant ... 4 layers,   33 raster tasks,  34 dropped frames
   //   transitions running ... 412 layers, 1602 raster tasks, 111 dropped frames
   //
-  // With them running, raster and the GPU process both sit at 80-90% for the
-  // length of the slide and keep draining for 650 ms after it ends.
-  //
-  // The fade was in fact dormant nearly always: an appearing element leaves
-  // display:none in the repack task and has its opacity released in the very
-  // next rAF, so its first resolved style is already the target and CSS starts
-  // no transition. A style recalc landing between those two points is enough to
-  // wake it - after a soft keyboard has opened and closed, one reliably does.
-  // That made the switch smooth or unusable depending on whether the user had
-  // typed recently, which is the actual bug being fixed here. Not fading is the
-  // behaviour the device already had whenever it was fast.
-  //
-  // A fade belongs after the slide settles, where geometry is static and a
-  // composited opacity animation costs what it is supposed to cost.
+  // A plain opacity write with no transition behind it is neither: there is
+  // nothing to retarget and nothing animating, so no element is promoted and the
+  // element is repainted in the same pass its moved transform or `d` already
+  // costs. Writes are rounded to 0.05 and skipped when unchanged.
+  const fadeIns = [];
+  const markFadeIn = (el) => {
+    const target = parseFloat(el.getAttribute('opacity'));
+    fadeIns.push({ el, target: Number.isNaN(target) ? 1 : target, last: '0' });
+    el.style.opacity = '0';
+  };
+  const svgEl = document.getElementById('main-svg');
 
   // Node tweens: from old (or ancestor origin) center → new center.
   const nodeTweens = [];
@@ -29065,6 +29084,7 @@ function animateViewSlide(fromPos) {
     if (!to) return;
     const appearing = !fromPos[g.dataset.id];
     const from = appearing ? originFor(g.dataset.id) : fromPos[g.dataset.id];
+    if (appearing) markFadeIn(g);
     if (!appearing && from.x === to.x && from.y === to.y) return;
     nodeTweens.push({ g, fx: from.x, fy: from.y, tx: to.x, ty: to.y });
   });
@@ -29088,6 +29108,7 @@ function animateViewSlide(fromPos) {
     const sx1 = fx1 + (pOld.x - pNew.x), sy1 = fy1 + (pOld.y - pNew.y);
     const sx2 = fx2 + (cOld.x - cNew.x), sy2 = fy2 + (cOld.y - cNew.y);
     const appearing = !fromPos[toId];
+    if (appearing) markFadeIn(p);
     if (!appearing && sx1 === fx1 && sy1 === fy1 && sx2 === fx2 && sy2 === fy2) return;
     edgeTweens.push({ p, sx1, sy1, sx2, sy2, fx1, fy1, fx2, fy2, sws, swe,
       dashed: p.getAttribute('data-dashed') === '1',
@@ -29095,7 +29116,11 @@ function animateViewSlide(fromPos) {
       radialR: parseFloat(p.getAttribute('data-radial')) || undefined });
   });
 
-  if (!nodeTweens.length && !edgeTweens.length) return;
+  if (!nodeTweens.length && !edgeTweens.length && !fadeIns.length) return;
+  // Set in the same task as the pins above, so no transition can start from them.
+  if (svgEl) svgEl.classList.add('view-sliding');
+  const slide = { cancelled: false, fadeIns };
+  _activeSlide = slide;
 
   const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   // Only the path is re-derived per frame. Each edge's gradient is
@@ -29111,8 +29136,10 @@ function animateViewSlide(fromPos) {
     ed.p.setAttribute('d', taperedPathD(x1, y1, x2, y2, ed.sws, ed.swe, ed.dashed, ed.bend, ed.radialR));
   };
   let t0 = null;
-  probeMark('slide:start', nodeTweens.length + ' nodes, ' + edgeTweens.length + ' edges');
+  probeMark('slide:start', nodeTweens.length + ' nodes, ' + edgeTweens.length +
+    ' edges, ' + fadeIns.length + ' fading');
   const frame = (now) => {
+    if (slide.cancelled) return;
     if (t0 === null) t0 = now;
     markMapGeometryChanged();
     const raw = Math.min(1, (now - t0) / VIEW_SLIDE_MS);
@@ -29125,10 +29152,19 @@ function animateViewSlide(fromPos) {
         ed.sx1 + (ed.fx1 - ed.sx1) * e, ed.sy1 + (ed.fy1 - ed.sy1) * e,
         ed.sx2 + (ed.fx2 - ed.sx2) * e, ed.sy2 + (ed.fy2 - ed.sy2) * e);
     });
+    fadeIns.forEach(f => {
+      const v = String(Math.round(f.target * e * 20) / 20);
+      if (v !== f.last) { f.el.style.opacity = v; f.last = v; }
+    });
     if (raw < 1) { requestAnimationFrame(frame); return; }
-    // Settle on exact final geometry.
+    // Settle on exact final geometry. Clearing the inline opacity hands each
+    // element back to its own attribute, the value the fade just reached, so
+    // dropping .view-sliding after it starts no transition.
     nodeTweens.forEach(n => n.g.setAttribute('transform', `translate(${n.tx},${n.ty})`));
     edgeTweens.forEach(ed => setEdge(ed, ed.fx1, ed.fy1, ed.fx2, ed.fy2));
+    fadeIns.forEach(f => { f.el.style.opacity = ''; });
+    if (svgEl) svgEl.classList.remove('view-sliding');
+    _activeSlide = null;
     applyFilters(); // re-settle virtual-done styling the tween may have skipped
     probeMark('slide:end');
     probeScheduleTail();
