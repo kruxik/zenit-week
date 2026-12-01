@@ -12,7 +12,7 @@ Thanks for taking a look. Zenit Week aims to stay simple, portable, and visually
 6. To run the test suite and HTML validator:
 
    ```sh
-   npm install         # only needed once
+   npm run setup       # only needed once; installs the root and mcp/ dependencies
    npm test            # vitest
    npm run validate    # html-validate
    ```
