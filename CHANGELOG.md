@@ -5,6 +5,106 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [CalVer](https://calver.org/) - `vYYYY.MM.DD[.N]`.
 
+## [v2026.12.01] - 2026-12-01
+
+### Added
+
+- **map:** Centre-to-branch edges are twice as thick, tapering from the centre
+- **vision:** Goals with a horizon can be marked Achieved, with a trophy, the date and an offer to add the next step
+- **mcp:** Set_branch_color recolors a branch in place, keeping its id, as the color picker does
+- **map:** Root edges leave the ring along the radius toward their branch
+- **mcp:** Move_task moves a task with its subtree under another task or branch, as a drag does
+- **mcp:** Dev copy installs its own checkout's server as zenit-week-dev and labels it (dev)
+- **vision:** "This year" horizon uses calendar-bolt instead of calendar-exclamation
+- **stats:** Neon halo under the root's wedges on the map and in Stats, shared with the Vision aurora
+- **vision:** Neon aurora ring on the centre - branch colours by leaves x priority, arcs face their branches
+- **onboarding:** Tips for dropped, folded, branch, comment and horizon badges; Vision gets its own clear-examples nudge; cs "tapni" over "klepni"
+- **settings:** Agent rows use a switch instead of Block/Allow, full names, shorter status
+- **mcp:** The app defines the tools - manifest frame, server registers it, per-site cache, baseline, list_changed; server 1.2.0
+- **mcp:** Server version handshake - update states, one-time toast, agent update note, unknown_tool names the fix
+- **mcp:** Agenda Done rows carry doneAt; agents read "what I finished" from the Done log, never roll-up parents
+- **mcp:** Show_task brings the browser forward, opens the item's week or Vision, zooms in and pulses it
+- **agenda:** Find in mindmap context item zooms the map to the task and pulses it
+- **design-system:** Radius, type and z-index tokens, every colour on a token; guard check 7 switched on
+- **design-system:** Sibling-first component table in CLAUDE.md and catalogue comment the guard test reads (R7)
+- **design-system:** Guard test for component reuse (R1); Settings selects wear .dialog-field (R2)
+- **settings:** Start view setting for a fresh start (default Vision), reload returns to the view it left; keep the Vision through import, Drive reset, week rollover and a reload mid-swap
+- **onboarding:** Denser Vision examples with long-term goals, priority, collapse and let go
+- **onboarding:** Vision example intentions tied to the playground week, first-open and horizon tips, Vision wording for tips and Quick add; fix Quick add branch move saving the Vision as a week
+- **ai:** Phones and tablets show the AI tab, saying the agents need a computer
+- **ai:** Per-agent access - a new agent is asked once (Allow / Block / Not now), and each agent can be blocked or allowed from Settings
+- **ai:** Group connected agents by name, with a count on the badge
+- **settings:** Help is its own item, last in the Settings menu under a divider; replaces the button in General
+- **settings:** Portrait phones open Settings as a list you tap into; landscape and desktop keep the sidebar
+- **quick-add:** Tap a row's branch dot to move the task to another branch
+- **ui:** On short screens a tap on empty map hides all bars and the next tap brings them back, with a one-time hint
+- **ui:** Short screens get a navigation rail - view tabs and the level row as left-edge columns, undo/redo stacked in the corner, a 44px toolbar and panels inset beside the rail
+- **pwa:** Development copies wear amber - "Zenit Week DEV" name and icons, DEV tab title and toolbar pill, fullscreen display; one shared production-host check
+- **ui:** Toasts lead with an icon - info-circle for the user's own actions, sparkles for AI agent actions, which replaces the "Agent:" prefix
+- **vision:** Focus branch collapses the other branches as well as dimming them, with a Focus cell in the level row to end it
+- **vision:** Horizon as a badge icon per horizon instead of label text, same icons in menus and filter
+- **vision:** Horizon filter (This year, In a few years, Someday, No horizon) with hotkeys 1-4 and the day filter's menu
+- **vision:** Rocks/Pebbles/Sand on the Vision, one nesting level per step, with the tab caret
+- **vision:** Rename_branch and delete_branch MCP tools for weeks and the Vision
+- **vision:** Help section for the Vision, i18n complete in en and cs
+- **vision:** Agent surface - zenit://vision, open_vision, set_horizon, not_in_view, Vision rules on the node tools, vision-saved events; mcp server and docs
+- **vision:** Desktop reading pane - selected node's comment read-only, Edit opens the editor, links ask first, fit leaves room for it
+- **vision:** Map - horizon annotation, collapse with count badge, focus branch with dimming and Esc, empty-state hint
+- **vision:** Vision writes - week-only functions inert, literal labels, Let go / Take back with toasts and U, horizon, vision context menu
+- **vision:** Own undo pair - vision snapshots and restore, active pair in takeSnapshot/undo/redo/rollback/buttons, week undo no longer deletes vision colours
+- **vision:** Vision view - first toggle, V hotkey with view level moved to W, week bar and day filter inert, Esc and reload restore, ringless centre
+- **vision:** Record in view - mapRecord, saveMapRecord at all 28 sites, week writers guarded, record swap in switchView, seed after Drive answers
+- **vision:** Vision record - IDB store, validator, Drive file and change-feed routing, peer-tab signal, export/import/reset coverage
+
+### Changed
+
+- **map:** Add, cancel and move drops patch the map instead of rebuilding it; wheel zooms 12% per notch with easing
+- **map:** Typing repositions the map instead of rebuilding it, and Enter rebuilds once instead of twice
+- **design-system:** Rename .dialog-field to .field; check 6 matches whole-word control names, catalogue exempt
+- **design-system:** Rename .help-close-btn to .icon-btn
+- **design-system:** Rename .agenda-tab to .tab
+- **design-system:** Rename .theme-toggle* to .switch*
+- **design-system:** Rename .agenda-action-btn to .btn
+- **design-system:** One .menu surface, panel X as .help-close-btn, .dialog-field.bare, week picker on .dialog-shell, uiButton/uiPill builders with a creation ceiling
+- **views:** View tabs built from one VIEW_TABS list; a press stays lit until its view is applied, so the Vision tab no longer blinks
+- **vision:** Remove the empty-Vision welcome box
+
+### Fixed
+
+- **map:** A view the user zoomed or panned is never refitted by a window resize or a sync
+- **map:** A sync merge refits the view only when the merge itself resized the map, so an arriving change no longer resets the user's zoom
+- **transfer:** Transfer Unfinished keeps an occurrence's series and skips a series the week already holds
+- **schedule:** A carried occurrence stands in for its week's own date, and deleting a series removes its copies dated in other weeks
+- **map:** Root edges keep their width through the bend, thinning steadily toward the branch
+- **stats:** The empty cumulative flow uses the shared empty-state block with an icon and a hint
+- **map:** Node badges draw with round line caps so the ? and ! dots render
+- **vision:** Centre name readable on the dark plate
+- **vision:** Root's + branch buttons sit on the plate's edge, not the absent ring's
+- **settings:** Claude Code add command is a no-op when already registered (Mac/Linux), no "already exists" error
+- **mcp:** A paired tab's manifest no longer crashes the server; process-level test
+- **settings:** Agents behind but working show orange, not red or green
+- **settings:** Import and Export close Settings when done (a failed import stays open on its error)
+- **ui:** Form controls inherit the app font (buttons rendered in Arial)
+- **claude:** Design-system hook runs only for zenit-week.html in this repo's worktrees
+- **i18n:** No English flash on reload - hide static text until translated and translate before the IndexedDB boot
+- **i18n:** Czech agent toasts in neutral form, one term for focus (Zaměření), drop 9 unused keys
+- **help:** Help and tips name four views and the Vision feature, neutral levels text, backup includes the Vision, logo and horizon filter described fully
+- **help:** Vision help lists the week-only keys that do nothing there; remaining Czech strings in tykání
+- **help:** Vision help drops the removed reading pane, describes focus exits and the horizon badge and filter; Czech in tykání
+- **ai:** Pairing line reads "Paired on {date}", styled as a hint like the rest of the tab
+- **ai:** Pairing line moves under Status and names its scope - all agents paired, Unpair all
+- **resize:** Refit the map at once on rotation, and again only if the viewport settles differently
+- **views:** Highlight the view tab on press, not after the view paints
+- **agenda:** Day-leaf rows show and edit their task's comment
+- **ui:** On short screens the toast rests at the bottom edge instead of above the tab bar that moved into the rail
+- **map:** Comment badge scales with node priority like the other node icons
+- **map:** Node icons flank the label block centred on the bubble, with edge-icon and icon-text gaps equal
+- **vision:** F and the logo end a branch focus and fit the whole map
+- **vision:** Switching between Vision and Mindmap closes the level row
+- **map:** Size node boxes from SVG text layout so long labels never overflow
+- **vision:** Reload on the Vision paints the Vision first, no Mindmap flash
+- **vision:** Root lines reach the plate; reading pane removed, comments use the standard editor
+
 ## [v2026.11.08.1] - 2026-11-08
 
 ### Added
