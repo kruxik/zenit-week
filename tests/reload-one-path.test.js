@@ -65,6 +65,23 @@ describe('readReloadRestore - the way in', () => {
     expect(at(saved(), '2026-40', 1000 + 6 * 60 * 1000)).toBe(null);
     expect(at('{nope')).toBe(null);
   });
+
+  it('with no week to match (the installed app) the saved week is the one to reopen', () => {
+    const storage = memStorage({ [KEY]: saved({ currentWeekKey: '2026-38' }) });
+    const r = readReloadRestore({ storage, perf: perf('reload'), currentWeekKey: null, now: 2000 });
+    expect(r).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-38' });
+  });
+
+  it('with no week to match, a stale or malformed saved week is still refused', () => {
+    const read = (raw, now) =>
+      readReloadRestore({ storage: memStorage({ [KEY]: raw }), perf: perf('reload'), currentWeekKey: null, now });
+    expect(read(saved({ currentWeekKey: '2026-38' }), 1000 + 5 * 60 * 1000 + 1)).toBe(null);
+    expect(read(saved({ currentWeekKey: 'vision' }), 2000)).toBe(null);
+    expect(readReloadRestore({
+      storage: memStorage({ [KEY]: saved({ currentWeekKey: '2026-38' }) }),
+      perf: perf('navigate'), currentWeekKey: null, now: 2000,
+    })).toBe(null);
+  });
 });
 
 describe('the way out, and the two ways to reload', () => {

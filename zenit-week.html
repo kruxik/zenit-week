@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-MLV18qfcNwGTxHASSlusc4LzUs1SCa6PQmELMxJPm7o=';
+               'sha256-A3bziG6qFFDtqujlfYNJYaSf7C9u5N3CJmmq3bwv9n0=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -6209,7 +6209,13 @@ function validateRestorePayload(payload, ctx) {
   if (payload.v !== RESTORE_SCHEMA_V) return null;
   if (typeof payload.ts !== 'number' || !isFinite(payload.ts)) return null;
   if (ctx.now - payload.ts > RESTORE_TTL_MS) return null;
-  if (typeof payload.currentWeekKey !== 'string' || payload.currentWeekKey !== ctx.currentWeekKey) return null;
+  if (typeof payload.currentWeekKey !== 'string') return null;
+  // No week to match (the installed app, whose URL does not carry one into
+  // boot): the saved week is itself the one to reopen, so it only has to be
+  // a week key. The age check above keeps an old one from coming back.
+  if (ctx.currentWeekKey == null) {
+    if (!/^\d{4}-\d{2}$/.test(payload.currentWeekKey)) return null;
+  } else if (payload.currentWeekKey !== ctx.currentWeekKey) return null;
   if (typeof payload.panX !== 'number' || !isFinite(payload.panX)) return null;
   if (typeof payload.panY !== 'number' || !isFinite(payload.panY)) return null;
   if (typeof payload.zoom !== 'number' || !isFinite(payload.zoom) || payload.zoom <= 0) return null;
@@ -33512,7 +33518,15 @@ window.addEventListener('load', async () => {
     (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
     window.navigator.standalone === true;
   const hashWeek = location.hash.slice(1);
-  const initialWeek = (!isStandalone && /^\d{4}-\d{2}$/.test(hashWeek)) ? hashWeek : todayWeekKey();
+  const urlWeek = (!isStandalone && /^\d{4}-\d{2}$/.test(hashWeek)) ? hashWeek : null;
+  // Quiet-refresh restore: read before the week is chosen. In a browser tab the
+  // URL names the week and the saved view must match it. The installed app
+  // drops the URL's week so a later launch opens today; a reload there returns
+  // to the week it left, which only the saved view remembers.
+  const _quietRestore = readReloadRestore({
+    storage: localStorage, currentWeekKey: isStandalone ? null : (urlWeek || todayWeekKey()), now: Date.now(),
+  });
+  const initialWeek = urlWeek || (isStandalone && _quietRestore ? _quietRestore.currentWeekKey : todayWeekKey());
   if (isStandalone && location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
   }
@@ -33522,12 +33536,8 @@ window.addEventListener('load', async () => {
   const nextWeekData = await loadWeekIDB(nextWeekKey);
   _nextWeekRawCache = nextWeekData ? JSON.stringify(nextWeekData) : null;
 
-  // Quiet-refresh restore: apply persisted view-state before first paint.
-  // Returns the cleaned payload so hoveredNodeId can be applied once weekData
-  // is loaded (findNode is meaningless before that).
-  const _quietRestore = readReloadRestore({
-    storage: localStorage, currentWeekKey: initialWeek, now: Date.now(),
-  });
+  // Apply the restored view-state before first paint. hoveredNodeId waits
+  // until weekData is loaded (findNode is meaningless before that).
   if (_quietRestore) {
     panX        = _quietRestore.panX;
     panY        = _quietRestore.panY;
