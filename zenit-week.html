@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-3cze8cWvRcWdxRNfba1EgWJGvoyZoARoATPy5WBPCJE=';
+               'sha256-MLV18qfcNwGTxHASSlusc4LzUs1SCa6PQmELMxJPm7o=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -6359,6 +6359,12 @@ function _fireQuietReload() {
 // The app's own reloads therefore just reload (reloadApp). Sign-out and reset
 // are the deliberate exceptions: reloadAppFresh skips the save.
 let _reloadFresh = false;
+// False until boot has read the saved view (readReloadRestore). Until then the
+// page holds only the Start view, never where the person was: leaving that
+// early - a second refresh, or the update reload the worker's stale-shell
+// report fires during boot - must not save it over the view still waiting to
+// be restored.
+let _restoreRead = false;
 
 function stashViewStateForReload() {
   const payload = buildRestorePayload({
@@ -6383,6 +6389,14 @@ function viewForRestore() {
 
 function saveViewStateOnLeave() {
   if (_reloadFresh) return;
+  if (!_restoreRead) {
+    // What is stored belongs to the reload in progress and stays for the next
+    // boot. On any other start it is a leftover no boot will ever want.
+    if (!isReloadNavigation()) {
+      try { localStorage.removeItem(RESTORE_KEY); } catch (_) { /* storage unavailable */ }
+    }
+    return;
+  }
   try { stashViewStateForReload(); } catch (err) { console.debug('[reload] save-failed', err && err.message); }
 }
 window.addEventListener('pagehide', saveViewStateOnLeave);
@@ -6396,6 +6410,7 @@ function isReloadNavigation(perf = (typeof performance !== 'undefined' ? perform
 // The saved view, if this start is a reload and it is still valid for the week
 // being opened; null otherwise. Always consumes it, valid or not.
 function readReloadRestore({ storage, perf, currentWeekKey: wk, now }) {
+  _restoreRead = true;
   let raw = null;
   try { raw = storage.getItem(RESTORE_KEY); } catch (_) { return null; }
   if (!raw) return null;
@@ -25474,12 +25489,16 @@ const mapRoot   = document.getElementById('map-root');
 // memory is the week until switchView swaps it), so a 'vision' start begins as
 // the Mindmap and _bootIntoVision carries it to the swap.
 let _bootIntoVision = false;
+// The one place a boot view is set: both halves together, so a restored
+// Agenda cannot keep the Start view's pending Vision swap.
+function setBootView(view) {
+  _bootIntoVision = view === 'vision';
+  return _bootIntoVision ? 'mindmap' : view;
+}
 let currentView = (() => {
   // The last-view key this preference replaced.
   try { localStorage.removeItem('zenit-week-view'); } catch (_) { /* storage unavailable */ }
-  const v = startViewPref();
-  if (v === 'vision') { _bootIntoVision = true; return 'mindmap'; }
-  return v;
+  return setBootView(startViewPref());
 })();
 
 // The two views that draw a map. Map gestures (focus ring, arrows, fit, view
@@ -33513,8 +33532,7 @@ window.addEventListener('load', async () => {
     panX        = _quietRestore.panX;
     panY        = _quietRestore.panY;
     zoom        = _quietRestore.zoom;
-    currentView = _quietRestore.currentView;
-    if (currentView === 'vision') { _bootIntoVision = true; currentView = 'mindmap'; }
+    currentView = setBootView(_quietRestore.currentView);
     console.debug('[quiet-refresh] restore-applied', _quietRestore);
   }
 

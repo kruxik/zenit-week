@@ -79,6 +79,7 @@ describe('the way out, and the two ways to reload', () => {
     origNavigator = sandboxGlobal.navigator;
     sandboxGlobal.location.reload = () => { reloads++; };
     _state.setReloadFresh(false);
+    _state.setRestoreRead(true);
     sandboxGlobal.localStorage.removeItem(KEY);
   });
 
@@ -93,6 +94,58 @@ describe('the way out, and the two ways to reload', () => {
     saveViewStateOnLeave();
     const saved = JSON.parse(sandboxGlobal.localStorage.getItem(KEY));
     expect(saved).toMatchObject({ currentWeekKey: expect.any(String), commentNodeId: null, helpOpen: false });
+  });
+
+  it('leaving before boot has read the saved view keeps it for the next boot', () => {
+    // A second refresh, or the update reload fired by the worker's stale-shell
+    // report, can leave while the page still holds only the Start view.
+    const origPerf = sandboxGlobal.performance;
+    sandboxGlobal.performance = perf('reload');
+    try {
+      sandboxGlobal.localStorage.setItem(KEY, '{"view":"left-earlier"}');
+      _state.setRestoreRead(false);
+      saveViewStateOnLeave();
+      expect(sandboxGlobal.localStorage.getItem(KEY)).toBe('{"view":"left-earlier"}');
+    } finally {
+      sandboxGlobal.performance = origPerf;
+    }
+  });
+
+  it('leaving a fresh start before boot has read drops the leftover', () => {
+    const origPerf = sandboxGlobal.performance;
+    sandboxGlobal.performance = perf('navigate');
+    try {
+      sandboxGlobal.localStorage.setItem(KEY, '{"view":"left-earlier"}');
+      _state.setRestoreRead(false);
+      saveViewStateOnLeave();
+      expect(sandboxGlobal.localStorage.getItem(KEY)).toBe(null);
+    } finally {
+      sandboxGlobal.performance = origPerf;
+    }
+  });
+
+  it('reading the saved view at boot is what opens the way out', () => {
+    _state.setRestoreRead(false);
+    readReloadRestore({ storage: memStorage(), perf: perf('reload'), currentWeekKey: '2026-40', now: 2000 });
+    saveViewStateOnLeave();
+    expect(sandboxGlobal.localStorage.getItem(KEY)).not.toBe(null);
+  });
+
+  it('a restored view replaces a Start view of Vision, pending swap included', () => {
+    const before = _state.getCurrentView();
+    try {
+      _state.setBootView('vision');          // Start view: Vision
+      expect(_state.getBootIntoVision()).toBe(true);
+      _state.setBootView('agenda');          // the reload left the Agenda
+      expect(_state.getCurrentView()).toBe('agenda');
+      expect(_state.getBootIntoVision()).toBe(false);
+      _state.setBootView('vision');
+      expect(_state.getCurrentView()).toBe('mindmap');
+      expect(_state.getBootIntoVision()).toBe(true);
+    } finally {
+      _state.clearBootIntoVision();
+      _state.setCurrentView(before);
+    }
   });
 
   it('reloadApp reloads the document when there is one to come back to', async () => {
