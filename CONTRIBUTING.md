@@ -2,19 +2,49 @@
 
 Thanks for taking a look. Zenit Week aims to stay simple, portable, and visually rich. The single-file architecture is the unusual constraint - most of the project's design choices flow from it.
 
-## How to run
+## Getting started
 
-1. Clone the repository.
-2. Open `zenit-week.html` in any modern browser - no server required for the app itself.
-3. To work on Google Drive sync locally, run `npx vercel dev` (or `vercel dev` if you have the CLI installed globally). You'll need a `.env.local` based on `.env.local.example` for the OAuth client secret. The app will be served at `http://localhost:3000/app` - Google allows OAuth on plain HTTP only for `localhost` / `127.0.0.1`. **Note:** don't add a `dev` npm script that wraps `vercel dev` - Vercel auto-detects it as the project's dev command and recurses into itself.
-4. To test sync from another device (phone, tablet, second laptop) or over HTTPS, use the ngrok tunnel workflow - see [Testing OAuth over HTTPS / cross-device](#testing-oauth-over-https--cross-device) below.
-5. To run the test suite and HTML validator:
+### Prerequisites
 
-   ```sh
-   npm install         # only needed once
-   npm test            # vitest
-   npm run validate    # html-validate
-   ```
+| OS | You need |
+|---|---|
+| macOS | `git`, and Node at the version in `.nvmrc` (`brew install node`, or `nvm use` / `fnm use` / `mise use node@26`) |
+| Linux | `git`, and Node at the version in `.nvmrc` (your package manager, or `nvm use` / `fnm use` / `mise use node@26`) |
+| Windows | WSL2 with a Linux distribution, then as Linux. Native Windows is not supported: the npm scripts and git hooks need a POSIX shell. |
+
+### Set up
+
+```sh
+git clone https://github.com/kruxik/zenit-week.git
+cd zenit-week
+npm run setup
+```
+
+`npm run setup` checks Node, installs the dependencies (root and `mcp/`), switches on the project's git hooks and runs the test suite. It ends with `Ready.` or with `FAIL` lines saying what to fix; it is safe to run again at any time. Then open `zenit-week.html` in a browser: the app needs no server.
+
+The optional parts below are listed by `setup` as `skip` until you need them:
+
+| Part | Needed for | How to switch it on |
+|---|---|---|
+| Drive sync | Working on Google Drive sync | `cp .env.local.example .env.local`, fill in your own Google OAuth client secret, then run `npx vercel dev` and open `http://localhost:3000/app`. Google allows OAuth on plain HTTP only for `localhost` / `127.0.0.1`. Do not add a `dev` npm script that wraps `vercel dev`: Vercel detects it as the project's dev command and recurses into itself. |
+| HTTPS tunnel | Phones, tablets, a second computer, the HTTPS code path | ngrok, see [Testing OAuth over HTTPS / cross-device](#testing-oauth-over-https--cross-device) |
+| Agent bridge | Working on the MCP server in `mcp/` | `npm run setup -- --with-mcp` registers the dev server with Claude Code (`zenit-week-dev`) and allows your tunnel site. It changes your Claude Code config, so it only runs when asked. |
+| Vercel link | Maintainers: deploys and project settings | `npx vercel login`, then `npx vercel link` |
+
+### Git hooks
+
+`npm install` points git at the tracked hooks in `.githooks/`: `pre-push` runs the test suite, and `post-checkout` fills a new worktree (`git worktree add`) with the gitignored files (`.env.local` and the like) from the main checkout and links its `node_modules`. If you already use your own hooks (a global `core.hooksPath`, for example a secret scanner), they are left alone and setup says how to opt in. Opt out with `ZW_SKIP_GIT_HOOKS=1`; skip the push check once with `git push --no-verify`. CI runs the same tests on every pull request.
+
+### Maintainers: secrets from 1Password
+
+`setup` reads these options from the environment or from `~/.config/zenit-week/setup.env` (`KEY=VALUE` lines). 1Password is used only when one of them names an item:
+
+| Option | Effect |
+|---|---|
+| `ZW_OP_ENV_DOCUMENT` | 1Password document that holds `.env.local`; fetched when the file is missing |
+| `ZW_OP_NGROK_TOKEN` | `op://` reference of an ngrok authtoken; added when ngrok has none |
+| `ZW_SETUP_MCP=1` | Same as `--with-mcp` |
+| `ZW_SKIP_TESTS=1` | Same as `--skip-tests` |
 
 ### Testing OAuth over HTTPS / cross-device
 

@@ -57,10 +57,16 @@ function rafDrivenFunctions() {
   return out;
 }
 
-// Functions allowed to write opacity inside a rAF-driven body. Empty on purpose:
-// adding a name here is a claim that the element carries no opacity transition
-// and no per-frame geometry write, and that claim belongs next to the entry.
-const OPACITY_ALLOWED = [];
+// Functions allowed to write opacity inside a rAF-driven body. Adding a name here
+// is a claim that the element carries no live opacity transition while it is
+// written, and that claim belongs next to the entry and is tested below.
+const OPACITY_ALLOWED = [
+  // The view slide fades revealed nodes in, but only under #main-svg.view-sliding,
+  // which switches the map's opacity transitions off for the whole slide. A plain
+  // opacity write with nothing to retarget and nothing animating promotes no
+  // layer. Guarded by 'the view slide fades only with transitions off'.
+  'animateViewSlide',
+];
 
 describe('rAF tweens never fight a CSS opacity transition', () => {
   test('no rAF-driven function writes style.opacity', () => {
@@ -71,12 +77,19 @@ describe('rAF tweens never fight a CSS opacity transition', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('the view slide writes geometry and nothing else', () => {
+  test('the view slide fades only with transitions off', () => {
     const body = functionBody('animateViewSlide');
     expect(body).not.toBeNull();
-    // The fix: no opacity, and no transition override to sneak it back in.
-    expect(body).not.toMatch(/\.style\.opacity\s*=/);
+    // Transitions go off for the slide as one class on the map root, never as a
+    // per-element inline override.
     expect(body).not.toMatch(/\.style\.transition\s*=/);
+    expect(body).toMatch(/classList\.add\('view-sliding'\)/);
+    expect(body).toMatch(/classList\.remove\('view-sliding'\)/);
+    // The class is set before the first frame: it must come before the loop starts.
+    expect(body.indexOf("classList.add('view-sliding')"))
+      .toBeLessThan(body.lastIndexOf('requestAnimationFrame(frame)'));
+    // And it really switches both moving element kinds' transitions off.
+    expect(SRC).toMatch(/#main-svg\.view-sliding \.node-group,\s*#main-svg\.view-sliding #lines-layer path\s*\{\s*transition:\s*none;/);
     // Anchor the negatives - they must not pass by the tween having been gutted.
     expect(body).toMatch(/setAttribute\('transform'/);
     expect(body).toMatch(/setAttribute\('d'/);

@@ -21,12 +21,15 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '26'
+          node-version-file: '.nvmrc'
           cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
           registry-url: 'https://registry.npmjs.org'
 
       - name: Run tests
-        run: npm ci && npm test
+        run: npm ci && npm ci --prefix mcp && npm test
 
       # The agent server ships with the app: one release carries the app, the
       # npm package and the Claude Desktop extension (agent-bridge-setup.md

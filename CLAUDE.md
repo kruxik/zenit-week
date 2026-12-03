@@ -51,6 +51,8 @@ Dated work (Send to the Future, the `schedule` record, occurrences, the Later ta
 
 ### Rendering
 - Full `render()` on structural changes
+- `patchMap(changedIds)` when the change is confined to a few nodes (a task added, an editor opened or closed, a move or reorder drop): builds only what is missing or named, removes what is gone, repositions the rest. It must draw exactly what `render()` would - both use `mapEdgeList` / `buildMapEdge` / `mapPaintOrder` / `buildMapNodeGroup`. A caller that cannot name the changed nodes calls `render()`
+- While typing in the map editor nothing is rebuilt: `reflowEditLayout()` repositions via `repackLayout()` and only when the layout actually changed
 - Surgical `updateNodeUI()` for visual-only updates (avoid full re-render when possible)
 - `updateSummary()` for stats panel refresh
 - `computeLayout()` calculates radial positions using recursive height and priority-based scaling (critical: 2.0x, high: 1.5x, normal: 1.0x); branches split left/right per `BRANCH_CONFIG`

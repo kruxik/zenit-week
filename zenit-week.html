@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-SUcCUaTA9Nm+B5wIMPuot8iPfpveu++md0+UDhCtsVE=';
+               'sha256-gBEMWEjLulMSZUODH4e22nQohJ932jZ7jas+h1Hzwt8=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -1388,6 +1388,14 @@ function isProductionHost(hostname) {
 
   #lines-layer path {
     transition: opacity 0.3s ease;
+  }
+
+  /* A view or filter slide fades revealed nodes from its own rAF loop. A live
+     opacity transition underneath would be retargeted every frame and promote
+     each element to a composited layer (see animateViewSlide). */
+  #main-svg.view-sliding .node-group,
+  #main-svg.view-sliding #lines-layer path {
+    transition: none;
   }
 
   #main-svg {
@@ -5948,7 +5956,7 @@ const _displayVersion = APP_VERSION.startsWith('__') ? 'dev' : APP_VERSION;
 // inline, so it ships as one lazy-loaded, content-hashed vendor file. The
 // object between the markers is written by scripts/build-editor.mjs from the
 // same bytes as the file name - never edit it by hand; run `npm run editor:build`.
-const COMMENT_EDITOR_BUNDLE = /* editor-bundle:start */ { src: '/vendor/editor.1d54fe5b8ed79ea1.js', integrity: 'sha384-AafeGn8BSx3AlOs+ufvCiob2dl61yH5E7ojTh8IshWjySC/lP9y7l1fJwEz39MOP' } /* editor-bundle:end */;
+const COMMENT_EDITOR_BUNDLE = /* editor-bundle:start */ { src: '/vendor/editor.bf9a45ccceb43611.js', integrity: 'sha384-eh7DGP49RzOYm8Sc2AvQoPqWQnodUwwEMBxqraWqs78EvvMTt667JRRY8KUYC0s0' } /* editor-bundle:end */;
 
 // ─── Network: every request carries a deadline ───────────────────────────────
 // Nothing this app does over the wire is worth waiting on forever. A request
@@ -19513,19 +19521,51 @@ function nodeScreenPos(nodeId, positions = computeLayout()) {
 // track a growing label into one render per animation frame. Without this,
 // every keystroke fired a full SVG rebuild (computeLayout + all node groups +
 // edges + listeners), making typing unusable on low-end hardware.
-// Debounced full reflow during editing. resizeInlineInput() sizes/positions the
-// input overlay per keystroke (cheap), but the underlying SVG reflow (full
-// teardown + computeLayout + rebuild of all nodes/edges) is expensive on large
-// trees. The edited node is hidden in the SVG anyway, so the only thing the
-// reflow updates mid-edit is sibling positions shifting to make room - that can
-// wait until the user pauses typing. Fires once typing settles (~130ms idle).
+// Debounced reflow during editing. resizeInlineInput() sizes/positions the
+// input overlay per keystroke (cheap). The edited node is hidden in the SVG
+// anyway, so the only thing the map owes a keystroke is sibling positions
+// shifting to make room - that waits until the user pauses typing (~130ms idle)
+// and then only moves what is on screen (reflowEditLayout). Opening the editor
+// changes structure - a node hidden, a line added - and patches it in (patchMap).
 let _editRenderTimer = null;
 let _editRenderToken = 0;
 const EDIT_RENDER_DEBOUNCE_MS = 130;
+
+// What the SVG on screen was last laid out to (render() and repackLayout() write
+// it), and how many times its structure has been brought up to date (render()
+// and patchMap() count). The edit reflow reads them to tell "nothing moved" and
+// "someone already redrew" apart from real work.
+let _drawnLayoutSig = null;
+let _renderCount = 0;
+
+// Everything a node's group and its two edges are drawn from. Two layouts with
+// the same signature put every pixel in the same place.
+function layoutSig(positions) {
+  let sig = '';
+  for (const id in positions) {
+    const p = positions[id];
+    sig += id + ':' + p.x + ',' + p.y + ',' + p.w + ',' + p.h + ',' + (p.bend || 0) + ';';
+  }
+  return sig;
+}
+
+// The reflow a keystroke asks for. Typing changes no structure - the edited node
+// was built (hidden) when the editor opened - so the most a keystroke can do is
+// move things: the map already on screen is repositioned, never rebuilt, and a
+// keystroke that moves nothing costs one sizing pass. Measured on a 355-node
+// week, a rebuild per pause was a 120-250 ms frozen frame after every letter
+// typed at a human pace, because 130 ms is shorter than the gap between keys.
+function reflowEditLayout() {
+  const positions = computeLayout();
+  if (layoutSig(positions) === _drawnLayoutSig) return;
+  repackLayout(positions);
+}
+
 function _scheduleEditRender(immediate = false) {
   clearTimeout(_editRenderTimer);
   _editRenderTimer = null;
   const myToken = ++_editRenderToken;   // supersedes any pending reflow, timer or frame
+  const rendersSeen = _renderCount;
   // Opening the editor (esp. a new node) reflows on the next task rather than
   // waiting out the typing debounce, or the input overlay visibly overlaps its
   // siblings. Ongoing keystrokes debounce - the layout slot is already reserved,
@@ -19549,7 +19589,14 @@ function _scheduleEditRender(immediate = false) {
     _editRenderTimer = null;
     // Guard: commit/cancel paths run render() themselves. If the user already
     // exited the edit, skip - otherwise we'd render redundantly.
-    if (editState) render();
+    if (!editState) return;
+    if (!immediate) { reflowEditLayout(); return; }
+    // Enter commits and opens the next task in one go: the commit's own deferred
+    // render lands first and already draws the new editor's slot, so a second
+    // rebuild here would only repeat it.
+    if (_renderCount !== rendersSeen) return;
+    // Opening an editor hides one node and, for a new task, adds one line.
+    patchMap(nodeLineage(editState.nodeId));
   };
   if (immediate) { afterNextPaint(run); return; }
   _editRenderTimer = setTimeout(run, EDIT_RENDER_DEBOUNCE_MS);
@@ -20857,6 +20904,7 @@ function commitEdit(followUp = 'auto') {
 
   const node = findNode(nodeId);
   if (node) {
+    const nodesBefore = weekData.nodes.length;
     applyLabelEdit(nodeId, label, { isNew, originalLabel, replaceDays: daysShown, stampFilterDay: true });
 
     if (crossesNextWeek && node.type === 'activity') {
@@ -20877,9 +20925,14 @@ function commitEdit(followUp = 'auto') {
     if (isNew) finishNewTask(nodeId);
 
     saveMapRecord();
+    // A new task whose label made nothing else - no ticks, no day leaves - only
+    // changed itself and what its ancestors roll up, so the map is patched. Any
+    // other commit (a rename can swap leaves one for one) gets the rebuild.
+    const plain = isNew && node.type === 'activity'
+      && weekData.nodes.length === nodesBefore && !(node.children || []).length;
     // Deferred: this commit is usually triggered by a blur from a pointerdown
     // on another control - rebuilding now would eat that control's click.
-    scheduleRender();
+    scheduleRender(plain ? nodeLineage(nodeId) : null);
 
     // Hold atomic op across the chained startAddNode so a remote-merge flush
     // can't fire between this commit and the next _openInlineInput. Without
@@ -20909,6 +20962,10 @@ function cancelEdit() {
 
 function _cleanupCancel(nodeId, isNew, originalLabel) {
   activeUndoPair().undo.pop(); // Remove redundant snapshot taken at start of edit
+  // A task's editor closing puts one node back or takes one line away; a branch
+  // also owns a colour and a gradient, which only the rebuild cleans up.
+  const edited = findNode(nodeId);
+  const patchIds = (edited && edited.type === 'activity') ? nodeLineage(nodeId) : null;
   if (isNew) {
     const node = findNode(nodeId);
     if (node && node.parent) {
@@ -20934,7 +20991,7 @@ function _cleanupCancel(nodeId, isNew, originalLabel) {
   endAtomicOp();
   // Deferred for the same reason as commitEdit: discarding an empty new node
   // must not tear down the DOM under an in-flight click.
-  scheduleRender();
+  scheduleRender(patchIds);
 }
 
 inlineInput.addEventListener('keydown', (e) => {
@@ -23041,6 +23098,208 @@ function setPieChart(root, stats, fontScale = 1, addBtnEdgeR = null) {
 let _mapGeometrySeq = 0;
 function markMapGeometryChanged() { _mapGeometrySeq++; }
 
+// The map's edges in paint order: the centre to each branch, then that branch's
+// subtree depth first. `depth` is how far the parent sits below its branch (-1
+// for the centre) and picks the stroke widths. An inbox task has no line to its
+// branch, but its own children are still walked for their day-leaf lines.
+function mapEdgeList() {
+  const list = [];
+  const walk = (nodeId, depth) => {
+    const node = findNode(nodeId);
+    if (!node) return;
+    (node.children || []).forEach(childId => {
+      const child = findNode(childId);
+      if (!child) return; // Prevent orphan lines
+      if (!child.inbox) list.push({ from: nodeId, to: childId, depth });
+      walk(childId, depth + 1);
+    });
+  };
+  weekData.nodes.filter(n => n.type === 'branch').forEach(b => {
+    list.push({ from: 'center', to: b.id, depth: -1 });
+    walk(b.id, 0);
+  });
+  return list;
+}
+
+// One edge of mapEdgeList() as a path. A pruned end is built too - hidden, and
+// parked on its nearest surviving ancestor - so a view or filter switch can
+// repack without building anything.
+function buildMapEdge({ from, to, depth }, positions, defsEl) {
+  const placed = (id) => positions[id] || nearestPlacedPos(positions, id);
+  const e = edgeEndpoints(from, to, placed);
+  let edge;
+  if (from === 'center') {
+    edge = makeTaperedCurve(e.x1, e.y1, e.x2, e.y2,
+      edgeColorFor(to, to), 24, 16, 'center', to, defsEl, undefined, e.radialR);
+  } else {
+    const parent = findNode(from);
+    // Level2 (depth=0): branch→activity; Level3+ (depth≥1): deeper nesting
+    const swStart = depth === 0 ? 8   : 5.3;
+    const swEnd   = depth === 0 ? 5.3 : 3.5;
+    edge = makeTaperedCurve(e.x1, e.y1, e.x2, e.y2,
+      edgeColorFor(to, parent.branch || parent.id), swStart, swEnd, from, to, defsEl, e.bend);
+  }
+  if (!positions[from] || !positions[to]) edge.classList.add('view-hidden');
+  return edge;
+}
+
+// The nodes that get a group, in paint order. SVG paints in DOM order, so
+// whatever goes last sits on top of any node it overlaps. Under auto layout
+// that is the lower node: badges stick out above a node's top edge, so painting
+// top-down keeps every comment badge clear of the node above it. With auto
+// layout off, the node moved most recently (highest _posTs) wins instead;
+// never-moved nodes keep creation order beneath. The node under the editor has
+// no group: the input stands in for it.
+//
+// Under auto layout the two sides are ordered separately, left then right. They
+// never overlap, so the picture is the same - but a task added on one side
+// pushes that side's nodes up and down past the other side's, and ordering all
+// of them by y together made patchMap() move dozens of untouched groups.
+function mapPaintOrder(positions) {
+  const placed = (id) => positions[id] || nearestPlacedPos(positions, id);
+  const byPosTs = (a, b) => (a._posTs || 0) - (b._posTs || 0);
+  const bySideThenY = (a, b) => {
+    const pa = placed(a.id), pb = placed(b.id);
+    const sa = pa?.side === 'right' ? 1 : 0, sb = pb?.side === 'right' ? 1 : 0;
+    return (sa - sb) || ((pa?.y || 0) - (pb?.y || 0));
+  };
+  return weekData.nodes.slice().sort(autoLayout ? bySideThenY : byPosTs).filter(n => !n._editing);
+}
+
+// One node's group, pruned ones included but hidden.
+function buildMapNodeGroup(node, positions) {
+  const pos = positions[node.id] || nearestPlacedPos(positions, node.id);
+  // Parking a pruned node on a placed ancestor borrows that ancestor's side,
+  // which for a left branch parked on the centre points everything the wrong
+  // way - the "+" included, until the next full render. Its own branch knows
+  // better.
+  const branchNode = node.type === 'branch' ? node : findNode(node.branch);
+  const side = positions[node.id] ? pos.side : (branchNode?.side || pos.side);
+  const g = makeNodeGroup(
+    node.id, pos.x, pos.y, node.label,
+    node.type, node.branch || node.id, node, side
+  );
+  if (node.inbox || (node.dayChild && findNode(node.parent)?.inbox)) g.setAttribute('opacity', '0.55');
+  if (!positions[node.id]) g.classList.add('view-hidden');
+  return g;
+}
+
+// A node and every ancestor above it, nearest first: what a change to that node
+// can restyle (a parent's roll-up, a first child) and so what patchMap() is
+// asked to rebuild around it.
+function nodeLineage(nodeId) {
+  const ids = [];
+  for (let n = findNode(nodeId); n && n.type !== 'center' && !ids.includes(n.id); n = findNode(n.parent)) ids.push(n.id);
+  return ids;
+}
+
+// Puts `wanted` in order as the children of `parent`, moving as few elements as
+// it can: a moved SVG group is laid out again from scratch, and that - not the
+// script - is most of what a full rebuild costs. The longest run of elements
+// already in relative order stays where it is; only the rest are re-inserted.
+function reorderChildren(parent, wanted) {
+  const at = new Map();
+  let i = 0;
+  for (let el = parent.firstElementChild; el; el = el.nextElementSibling) at.set(el, i++);
+  const tails = [], tailIdx = [], prev = new Array(wanted.length).fill(-1);
+  wanted.forEach((el, w) => {
+    const cur = at.get(el);
+    if (cur === undefined) return;
+    let lo = 0, hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tails[mid] < cur) lo = mid + 1; else hi = mid;
+    }
+    tails[lo] = cur;
+    tailIdx[lo] = w;
+    prev[w] = lo > 0 ? tailIdx[lo - 1] : -1;
+  });
+  const keep = new Set();
+  for (let w = tailIdx.length ? tailIdx[tailIdx.length - 1] : -1; w >= 0; w = prev[w]) keep.add(wanted[w]);
+  let next = null;
+  for (let w = wanted.length - 1; w >= 0; w--) {
+    const el = wanted[w];
+    if (!keep.has(el)) parent.insertBefore(el, next);
+    next = el;
+  }
+}
+
+// Brings the map on screen up to date without rebuilding it: the same picture
+// render() would draw, reached by building only what is missing or named in
+// `changedIds`, removing what is gone, and moving the rest into place. For a
+// change that touches a few nodes - a task added, an editor opened or closed, a
+// node dropped somewhere else - where render() would throw away and recreate
+// every group in the week. Measured on a 364-node week, that rebuild is ~80 ms
+// of script and another ~120 ms of the browser laying the new elements out.
+//
+// `changedIds` are the nodes whose own look may have changed; anything else is
+// trusted to be drawn right already. A caller that cannot name them calls
+// render(). Falls back to render() when there is no map to patch.
+function patchMap(changedIds = []) {
+  const root = document.getElementById('map-root');
+  const nodesG = document.getElementById('nodes-layer');
+  const linesG = document.getElementById('lines-layer');
+  const topLinesG = document.getElementById('top-lines-layer');
+  const defsEl = root && root.querySelector('defs');
+  const centerG = nodesG && nodesG.querySelector(':scope > .node-group[data-id="center"]');
+  // A branch render() has not drawn yet has no fill gradient to point at.
+  const gradientsReady = Object.keys(BRANCH_COLORS).every(b => document.getElementById(`node-grad-${b}`));
+  if (!linesG || !topLinesG || !defsEl || !centerG || !gradientsReady) return render();
+  probeMark('patch:start');
+
+  const positions = computeLayout();
+  const changed = new Set(changedIds);
+
+  const groups = new Map();
+  nodesG.querySelectorAll(':scope > .node-group[data-id]').forEach(g => groups.set(g.getAttribute('data-id'), g));
+  groups.delete('center');
+  const wantedGroups = [centerG];
+  const built = [];
+  mapPaintOrder(positions).forEach(node => {
+    let g = groups.get(node.id);
+    if (!g || changed.has(node.id)) {
+      const fresh = buildMapNodeGroup(node, positions);
+      if (g) g.replaceWith(fresh);
+      g = fresh;
+      built.push(g);
+    }
+    groups.delete(node.id);
+    wantedGroups.push(g);
+  });
+  groups.forEach(g => g.remove());   // deleted, or now under the editor
+  reorderChildren(nodesG, wantedGroups);
+
+  // A drag parks the lines it moves in the top layer; they come home here.
+  const paths = new Map();
+  root.querySelectorAll('#lines-layer > path[data-to], #top-lines-layer > path[data-to]')
+    .forEach(p => paths.set(p.getAttribute('data-to'), p));
+  const dropEdge = (p) => {
+    const grad = document.getElementById(`grad-${p.getAttribute('data-from') || 'c'}-${p.getAttribute('data-to') || 'c'}`);
+    if (grad) grad.remove();
+    p.remove();
+  };
+  const wantedPaths = [];
+  mapEdgeList().forEach(edge => {
+    let p = paths.get(edge.to);
+    // The colour and the dashes follow the child, the widths its depth.
+    if (p && (changed.has(edge.to) || p.getAttribute('data-from') !== edge.from)) { dropEdge(p); p = null; }
+    if (!p) p = buildMapEdge(edge, positions, defsEl);
+    paths.delete(edge.to);
+    wantedPaths.push(p);
+  });
+  paths.forEach(p => dropEdge(p));
+  reorderChildren(linesG, wantedPaths);
+
+  built.forEach(attachGroupListeners);
+  linkDescendantEls();
+  syncKbFocusToMap();
+  repackLayout(positions);
+  applyFocusDim();
+  _renderCount++;
+  probeMark('patch:end', built.length + ' built');
+  return positions;
+}
+
 function render() {
   const endRender = traceSpan('render');
   probeMark('render:start');
@@ -23087,79 +23346,16 @@ function render() {
   const topLinesG = svgEl('g', { id: 'top-lines-layer' });
   root.appendChild(topLinesG);
 
-  function branchColor(branch) {
-    return BRANCH_COLORS[branch]?.main || '#888';
-  }
-
-  // Pruned nodes are built too - hidden, and parked on their nearest surviving
-  // ancestor - so a view or filter switch can repack without building anything.
-  const placed = (id) => positions[id] || nearestPlacedPos(positions, id);
-
   // Draw all edges, pruned ones included but hidden.
-  function drawEdges(nodeId, depth) {
-    const node = findNode(nodeId);
-    if (!node) return;
-    const branch = node.branch || node.id;
-
-    (node.children || []).forEach(childId => {
-      const childNode = findNode(childId);
-      if (!childNode) return; // Prevent orphan lines
-      // Inbox nodes have no bezier to their branch, but recurse to draw their day-leaf connections
-      if (!childNode.inbox) {
-        // Level2 (depth=0): branch→activity; Level3+ (depth≥1): deeper nesting
-        const swStart = depth === 0 ? 8   : 5.3;
-        const swEnd   = depth === 0 ? 5.3 : 3.5;
-        const e = edgeEndpoints(nodeId, childId, placed);
-        const edge = makeTaperedCurve(e.x1, e.y1, e.x2, e.y2,
-          edgeColorFor(childId, branch), swStart, swEnd, nodeId, childId, defsEl, e.bend);
-        if (!positions[nodeId] || !positions[childId]) edge.classList.add('view-hidden');
-        linesG.appendChild(edge);
-      }
-      drawEdges(childId, depth + 1);
-    });
-  }
-
-  // Draw center → branch edges
-  const branchIds = weekData.nodes.filter(n => n.type === 'branch').map(n => n.id);
-  branchIds.forEach(bid => {
-    const e = edgeEndpoints('center', bid, placed);
-    const edge = makeTaperedCurve(e.x1, e.y1, e.x2, e.y2,
-      edgeColorFor(bid, bid), 24, 16, 'center', bid, defsEl, undefined, e.radialR);
-    if (!positions[bid]) edge.classList.add('view-hidden');
-    linesG.appendChild(edge);
-    drawEdges(bid, 0);
-  });
+  mapEdgeList().forEach(edge => linesG.appendChild(buildMapEdge(edge, positions, defsEl)));
 
   // Draw center node. It carries no label: its plate shows the week's done
   // percentage, and the week and its navigation live in #week-picker.
   const centerG = makeNodeGroup('center', 0, 0, '', 'center', null, null, null);
   nodesG.appendChild(centerG);
 
-  // Draw all other nodes, pruned ones included but hidden. SVG paints in DOM
-  // order, so whatever goes last sits on top of any node it overlaps. Under auto
-  // layout that is the lower node: badges stick out above a node's top edge, so
-  // painting top-down keeps every comment badge clear of the node above it.
-  // With auto layout off, the node moved most recently (highest _posTs) wins
-  // instead; never-moved nodes keep creation order beneath.
-  const paintKey = autoLayout ? (n => placed(n.id)?.y || 0) : (n => n._posTs || 0);
-  const paintOrder = weekData.nodes.slice().sort((a, b) => paintKey(a) - paintKey(b));
-  paintOrder.forEach(node => {
-    if (node._editing) return;
-    const pos = placed(node.id);
-    // Parking a pruned node on a placed ancestor borrows that ancestor's side,
-    // which for a left branch parked on the centre points everything the wrong
-    // way - the "+" included, until the next full render. Its own branch knows
-    // better.
-    const branchNode = node.type === 'branch' ? node : findNode(node.branch);
-    const side = positions[node.id] ? pos.side : (branchNode?.side || pos.side);
-    const g = makeNodeGroup(
-      node.id, pos.x, pos.y, node.label,
-      node.type, node.branch || node.id, node, side
-    );
-    if (node.inbox || (node.dayChild && findNode(node.parent)?.inbox)) g.setAttribute('opacity', '0.55');
-    if (!positions[node.id]) g.classList.add('view-hidden');
-    nodesG.appendChild(g);
-  });
+  // Draw all other nodes, pruned ones included but hidden.
+  mapPaintOrder(positions).forEach(node => nodesG.appendChild(buildMapNodeGroup(node, positions)));
 
   attachNodeListeners();
   dropHoverIfPruned(positions);
@@ -23169,6 +23365,8 @@ function render() {
 
   markMapGeometryChanged();
   _mapDirty = false;
+  _renderCount++;
+  _drawnLayoutSig = layoutSig(positions);
   document.body.classList.remove('app-loading');
   probeMark('render:end', document.querySelectorAll('.node-group').length + ' groups');
   endRender(document.querySelectorAll('.node-group').length + ' groups');
@@ -23193,9 +23391,13 @@ function mapCanvasHidden() {
 
 // Skip mindmap render when canvas is display:none (mobile + agenda view).
 // Caller must invoke renderAgenda() separately when the agenda needs refreshing.
-function renderIfVisible() {
+// `patchIds`: the caller knows the change is confined to these nodes, so the map
+// is patched (patchMap) rather than rebuilt - unless it has fallen behind, in
+// which case only a rebuild can be trusted.
+function renderIfVisible(patchIds = null) {
   if (mapCanvasHidden()) { _mapDirty = true; return; }
-  render();
+  if (patchIds && !_mapDirty) patchMap(patchIds);
+  else render();
 }
 
 // The repaint for a change that arrives from an async source (a vision load, a
@@ -23231,16 +23433,26 @@ window.addEventListener('pointercancel', e => _pointersDown.delete(e.pointerId),
 //
 // Coalesced: repeat calls before the render lands are a no-op, and any
 // synchronous render() in between cancels the pending frame.
+//
+// `patchIds` as in renderIfVisible. Two requests in one frame patch only if both
+// can: one that needs the rebuild wins.
 let _pendingRenderFrame = null;
-function scheduleRender() {
-  if (_pendingRenderFrame !== null) return;
+let _pendingPatchIds = null;
+function scheduleRender(patchIds = null) {
+  if (_pendingRenderFrame !== null) {
+    _pendingPatchIds = (patchIds && _pendingPatchIds) ? _pendingPatchIds.concat(patchIds) : null;
+    return;
+  }
+  _pendingPatchIds = patchIds;
   const tick = () => {
     if (_pointersDown.size) {          // gesture still open - its click is owed a live target
       _pendingRenderFrame = requestAnimationFrame(tick);
       return;
     }
     _pendingRenderFrame = null;
-    renderIfVisible();
+    const ids = _pendingPatchIds;
+    _pendingPatchIds = null;
+    renderIfVisible(ids);
   };
   _pendingRenderFrame = requestAnimationFrame(tick);
 }
@@ -23947,10 +24159,10 @@ function updateCounter(id, dir) {
   }
 }
 
-function attachNodeListeners() {
-  // Precompute each subtree's descendant DOM refs once per render. Hover
-  // toggles then walk a small array instead of recursing weekData and
-  // running document.querySelector per descendant.
+// Precompute each subtree's descendant DOM refs. Hover toggles then walk a
+// small array instead of recursing weekData and running document.querySelector
+// per descendant. Rerun whenever groups are built or the tree changes shape.
+function linkDescendantEls() {
   const allGroups = document.querySelectorAll('.node-group');
   const groupsById = new Map();
   allGroups.forEach(g => groupsById.set(g.getAttribute('data-id'), g));
@@ -23965,157 +24177,168 @@ function attachNodeListeners() {
     }
     g._descendantEls = els;
   });
+}
 
-  allGroups.forEach(g => {
-    const id = g.getAttribute('data-id');
+// Fresh groups carry no keyboard ring, so it is repainted onto them - and
+// dropped if its node did not survive the change.
+function syncKbFocusToMap() {
+  if (kbFocusId !== null && kbFocusId !== 'center' && !findNode(kbFocusId)) clearKbFocus();
+  else paintKbFocus();
+}
 
-    // Counter buttons
-    g.querySelectorAll('.counter-btn').forEach(btn => {
-      btn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        const nid = btn.getAttribute('data-id');
-        const dir = btn.classList.contains('plus') ? 1 : -1;
-        updateCounter(nid, dir);
-      });
-    });
+// Wires every group on the map: render() has just rebuilt them all.
+function attachNodeListeners() {
+  linkDescendantEls();
+  document.querySelectorAll('.node-group').forEach(attachGroupListeners);
+  syncKbFocusToMap();
+}
 
-    // Comment badge - opens the comment dialog (same as the agenda badge)
-    g.querySelectorAll('.comment-badge').forEach(btn => {
-      btn.addEventListener('mouseenter', () => showBadgeHint('comment', g, btn));
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        openCommentDialog(btn.getAttribute('data-id'));
-      });
-    });
+// Wires one freshly built group. Never call it twice on the same element.
+function attachGroupListeners(g) {
+  const id = g.getAttribute('data-id');
 
-    g.addEventListener('mouseenter', () => {
-      clearKbFocus();   // the pointer takes the ring back over
-      hoveredNodeId = id;
-      raiseNodeGroup(g);
-      if (id === 'center') { maybeShowHint('root', g); return; }
-      const hintId = hoverHintId(findNode(id));
-      if (hintId) maybeShowHint(hintId, g);
-      const els = g._descendantEls;
-      if (!els) return;
-      for (let i = 0; i < els.length; i++) els[i].classList.add('subnode-hover');
-    });
-
-    g.addEventListener('mouseleave', () => {
-      if (hoveredNodeId === id) hoveredNodeId = null;
-      const els = g._descendantEls;
-      if (!els) return;
-      for (let i = 0; i < els.length; i++) els[i].classList.remove('subnode-hover');
-    });
-
-    g.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target.closest('.add-btn')) return;
-      if (e.target.closest('.collapse-badge')) return;
-      if (e.target.closest('.add-branch-btn')) return;
-      if (e.target.closest('.counter-btn')) return;
-      if (e.target.closest('.comment-badge')) return;
-
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  // Counter buttons
+  g.querySelectorAll('.counter-btn').forEach(btn => {
+    btn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-
-      if (id === 'center') {
-        isPanning = true;
-        panningFromCenter = true;
-        panStartX = e.clientX;
-        panStartY = e.clientY;
-        panStartPanX = panX;
-        panStartPanY = panY;
-        container.classList.add('panning');
-        return;
-      }
-
-      const fromHandle = !!e.target.closest('.drag-handle');
-
-      if (e.pointerType === 'touch' && !fromHandle) {
-        const node = findNode(id);
-        if (node && node.type === 'branch') {
-          window.dispatchEvent(new CustomEvent('branchSwipeStart', { detail: { x: e.clientX, y: e.clientY, side: node.side || 'right' } }));
-        }
-        return; // touch on body = navigate only
-      }
-
-      if (fromHandle) {
-        // Suppress native long-press contextmenu so drag can activate cleanly
-        e.preventDefault();
-      }
-      pendingDrag = { id, startX: e.clientX, startY: e.clientY };
-    });
-
-    g.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      if (e.target.closest('.comment-badge')) return;
-      const node = findNode(id);
-      if (node && (node.type === 'activity' || node.type === 'branch')) startRenameNode(id);
-    });
-
-    // Tap-to-select: shows drag handle (mainly for touch; harmless on desktop)
-    g.addEventListener('click', (e) => {
-      if (e.target.closest('.add-btn')) return;
-      if (e.target.closest('.collapse-badge')) return;
-      if (e.target.closest('.add-branch-btn')) return;
-      if (e.target.closest('.counter-btn')) return;
-      if (e.target.closest('.drag-handle')) return;
-      if (id === 'center') return;
-      document.querySelectorAll('.node-group.selected').forEach(el => {
-        if (el !== g) el.classList.remove('selected');
-      });
-      g.classList.add('selected');
-    });
-
-    g.querySelectorAll('.horizon-badge').forEach(badge => {
-      badge.addEventListener('mouseenter', () => showBadgeHint('horizon', g, badge));
-    });
-
-    g.querySelectorAll('.collapse-badge').forEach(badge => {
-      badge.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        expandInView(badge.getAttribute('data-id'));
-      });
-    });
-
-    g.querySelectorAll('.add-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        probeMark('tap:add-btn');
-        startAddNode(btn.getAttribute('data-parent'));
-        probeMark('tap:handler-end');
-      });
-    });
-
-    g.querySelectorAll('.add-branch-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        addBranch(btn.getAttribute('data-side'));
-      });
-    });
-
-    g.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      // Long-press on drag-handle is for drag, not menu
-      if (e.target.closest('.drag-handle')) return;
-      // The press that opened this menu is spent. On the root it would otherwise
-      // still be a pending click, and the pointerup behind the menu would open
-      // Stats on top of it.
-      if (id === 'center') cancelCenterPress();
-      showContextMenu(e.clientX, e.clientY, id);
+      const nid = btn.getAttribute('data-id');
+      const dir = btn.classList.contains('plus') ? 1 : -1;
+      updateCounter(nid, dir);
     });
   });
 
-  // render() rebuilt these groups, so the ring has to be repainted onto the new
-  // ones - and dropped if its node did not survive the change.
-  if (kbFocusId !== null && kbFocusId !== 'center' && !findNode(kbFocusId)) clearKbFocus();
-  else paintKbFocus();
+  // Comment badge - opens the comment dialog (same as the agenda badge)
+  g.querySelectorAll('.comment-badge').forEach(btn => {
+    btn.addEventListener('mouseenter', () => showBadgeHint('comment', g, btn));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      openCommentDialog(btn.getAttribute('data-id'));
+    });
+  });
+
+  g.addEventListener('mouseenter', () => {
+    clearKbFocus();   // the pointer takes the ring back over
+    hoveredNodeId = id;
+    raiseNodeGroup(g);
+    if (id === 'center') { maybeShowHint('root', g); return; }
+    const hintId = hoverHintId(findNode(id));
+    if (hintId) maybeShowHint(hintId, g);
+    const els = g._descendantEls;
+    if (!els) return;
+    for (let i = 0; i < els.length; i++) els[i].classList.add('subnode-hover');
+  });
+
+  g.addEventListener('mouseleave', () => {
+    if (hoveredNodeId === id) hoveredNodeId = null;
+    const els = g._descendantEls;
+    if (!els) return;
+    for (let i = 0; i < els.length; i++) els[i].classList.remove('subnode-hover');
+  });
+
+  g.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('.add-btn')) return;
+    if (e.target.closest('.collapse-badge')) return;
+    if (e.target.closest('.add-branch-btn')) return;
+    if (e.target.closest('.counter-btn')) return;
+    if (e.target.closest('.comment-badge')) return;
+
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.stopPropagation();
+
+    if (id === 'center') {
+      isPanning = true;
+      panningFromCenter = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      panStartPanX = panX;
+      panStartPanY = panY;
+      container.classList.add('panning');
+      return;
+    }
+
+    const fromHandle = !!e.target.closest('.drag-handle');
+
+    if (e.pointerType === 'touch' && !fromHandle) {
+      const node = findNode(id);
+      if (node && node.type === 'branch') {
+        window.dispatchEvent(new CustomEvent('branchSwipeStart', { detail: { x: e.clientX, y: e.clientY, side: node.side || 'right' } }));
+      }
+      return; // touch on body = navigate only
+    }
+
+    if (fromHandle) {
+      // Suppress native long-press contextmenu so drag can activate cleanly
+      e.preventDefault();
+    }
+    pendingDrag = { id, startX: e.clientX, startY: e.clientY };
+  });
+
+  g.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.target.closest('.comment-badge')) return;
+    const node = findNode(id);
+    if (node && (node.type === 'activity' || node.type === 'branch')) startRenameNode(id);
+  });
+
+  // Tap-to-select: shows drag handle (mainly for touch; harmless on desktop)
+  g.addEventListener('click', (e) => {
+    if (e.target.closest('.add-btn')) return;
+    if (e.target.closest('.collapse-badge')) return;
+    if (e.target.closest('.add-branch-btn')) return;
+    if (e.target.closest('.counter-btn')) return;
+    if (e.target.closest('.drag-handle')) return;
+    if (id === 'center') return;
+    document.querySelectorAll('.node-group.selected').forEach(el => {
+      if (el !== g) el.classList.remove('selected');
+    });
+    g.classList.add('selected');
+  });
+
+  g.querySelectorAll('.horizon-badge').forEach(badge => {
+    badge.addEventListener('mouseenter', () => showBadgeHint('horizon', g, badge));
+  });
+
+  g.querySelectorAll('.collapse-badge').forEach(badge => {
+    badge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      expandInView(badge.getAttribute('data-id'));
+    });
+  });
+
+  g.querySelectorAll('.add-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      probeMark('tap:add-btn');
+      startAddNode(btn.getAttribute('data-parent'));
+      probeMark('tap:handler-end');
+    });
+  });
+
+  g.querySelectorAll('.add-branch-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      addBranch(btn.getAttribute('data-side'));
+    });
+  });
+
+  g.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Long-press on drag-handle is for drag, not menu
+    if (e.target.closest('.drag-handle')) return;
+    // The press that opened this menu is spent. On the root it would otherwise
+    // still be a pending click, and the pointerup behind the menu would open
+    // Stats on top of it.
+    if (id === 'center') cancelCenterPress();
+    showContextMenu(e.clientX, e.clientY, id);
+  });
+
 }
 
 
@@ -29365,13 +29588,15 @@ function clearMapFilters() {
   return hadFilter;
 }
 
-function applyAutoLayout() {
+// `redraw` lets a caller that owes the map a redraw anyway (a drop) have it done
+// once, here, after the offsets are flattened - not once before and once after.
+function applyAutoLayout(redraw = renderIfVisible) {
   if (!autoLayout) return;
   weekData.nodes.forEach(n => {
     if (n.type !== 'center') { n.offX = 0; n.offY = 0; }
   });
   saveMapRecord();
-  renderIfVisible();
+  redraw();
 }
 
 // Mark #main-svg .zooming during an active wheel/pinch zoom stream so CSS can
@@ -29405,10 +29630,51 @@ function zoomAt(cx, cy, factor) {
   }
 }
 
-// One wheel notch zooms the map 5% about the pointer.
+// One wheel notch zooms the map 12% about the pointer, eased over a few frames
+// so a notch reads as a push rather than a jump and a spin of the wheel as one
+// motion. A trackpad (pinch, or a two-finger scroll) sends a stream of small
+// deltas instead of notches; each of those keeps the finer 5% step, or the
+// stream would run away.
+const WHEEL_NOTCH_STEP = 1.12;
+const WHEEL_STREAM_STEP = 1.05;
+const WHEEL_NOTCH_MIN_DELTA = 50;   // px - below this a wheel event is a stream sample, not a notch
+const WHEEL_EASE_MS = 60;           // time constant: ~63% of the way there after this long
+let _wheelZoom = null;              // { target, cx, cy, last } while a wheel zoom is easing
+
 function wheelZoomAt(e) {
   const rect = container.getBoundingClientRect();
-  zoomAt(e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? 1.05 : (1 / 1.05));
+  const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+  const notch = e.deltaMode !== 0 || Math.abs(e.deltaY) >= WHEEL_NOTCH_MIN_DELTA;
+  const step = notch ? WHEEL_NOTCH_STEP : WHEEL_STREAM_STEP;
+  const factor = e.deltaY < 0 ? step : 1 / step;
+  // reduce-effects already folds in prefers-reduced-motion (set at load).
+  if (document.documentElement.classList.contains('reduce-effects') || typeof requestAnimationFrame !== 'function') {
+    zoomAt(cx, cy, factor);
+    return;
+  }
+  // Notches stack on where the zoom is heading, not on where it has got to.
+  const from = _wheelZoom ? _wheelZoom.target : zoom;
+  const target = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, from * factor));
+  if (_wheelZoom) { _wheelZoom.target = target; _wheelZoom.cx = cx; _wheelZoom.cy = cy; return; }
+  _wheelZoom = { target, cx, cy, last: performance.now() };
+  requestAnimationFrame(wheelZoomTick);
+}
+
+function wheelZoomTick(now) {
+  const w = _wheelZoom;
+  if (!w) return;
+  const dt = Math.max(0, now - w.last);
+  w.last = now;
+  // Eased on a log scale, so every frame closes the same share of the gap.
+  const gap = Math.log(w.target / zoom);
+  const share = 1 - Math.exp(-dt / WHEEL_EASE_MS);
+  if (Math.abs(gap) < 0.002) {
+    _wheelZoom = null;
+    zoomAt(w.cx, w.cy, w.target / zoom);
+    return;
+  }
+  zoomAt(w.cx, w.cy, Math.exp(gap * share));
+  requestAnimationFrame(wheelZoomTick);
 }
 
 container.addEventListener('wheel', (e) => {
@@ -29989,6 +30255,7 @@ function handleNodeDrop(mouseX, mouseY) {
   const svgY = (mouseY - rect.top - panY) / zoom;
 
   const positions = computeLayout();
+  const sideBefore = node.side;
 
   // 1. Check for rebinding via rect overlap (max-area target wins).
   // Day-children can move but not rebind to a new parent.
@@ -30065,8 +30332,13 @@ function handleNodeDrop(mouseX, mouseY) {
   }
 
   saveMapRecord();
-  render();
-  applyAutoLayout();
+  // One redraw per drop. A bind can recolour a whole subtree, restyle both old
+  // and new ancestors and change line widths, and a side flip mirrors every
+  // group: those get the rebuild. A move or a reorder only changes where things
+  // sit, so the map is patched into place.
+  const redraw = (targetParentId || node.side !== sideBefore) ? render : patchMap;
+  if (autoLayout) applyAutoLayout(redraw);
+  else redraw();
 }
 
 // ─── Zoom Slider ──────────────────────────────────────────────────────────────
@@ -30202,19 +30474,25 @@ const VIEW_SLIDE_MS = 300;
 //
 // Returns the new layout, matching render(), and falls back to a full render
 // when there is no map on screen yet to repack.
-function repackLayout() {
+function repackLayout(positions = null) {
   const nodesLayer = document.getElementById('nodes-layer');
   const linesLayer = document.getElementById('lines-layer');
   if (!nodesLayer || !linesLayer) return render();
 
-  const positions = computeLayout();
+  // A caller that has just run computeLayout() hands it in (see nodeScreenPos).
+  if (!positions) positions = computeLayout();
   const at = (id) => positions[id];
 
+  // Only what moved is written. An attribute set to the value it already has
+  // still sends the browser back through layout for that element, and most of
+  // the map does not move when one task is added or one label grows.
   nodesLayer.querySelectorAll('.node-group[data-id]').forEach(g => {
     const pos = positions[g.dataset.id];
     g.classList.toggle('view-hidden', !pos);
     g.classList.toggle('no-add', !canAddChildAt(g.dataset.id));
-    if (pos) g.setAttribute('transform', `translate(${pos.x},${pos.y})`);
+    if (!pos) return;
+    const transform = `translate(${pos.x},${pos.y})`;
+    if (g.getAttribute('transform') !== transform) g.setAttribute('transform', transform);
   });
 
   const defsEl = document.querySelector('#map-root defs');
@@ -30226,9 +30504,13 @@ function repackLayout() {
     if (!e) return;
     // Stroke widths come from the node's depth, which a repack never changes,
     // so they are read back off the path rather than re-derived.
-    p.setAttribute('d', taperedPathD(e.x1, e.y1, e.x2, e.y2,
+    const d = taperedPathD(e.x1, e.y1, e.x2, e.y2,
       +p.getAttribute('data-sw-start'), +p.getAttribute('data-sw-end'),
-      p.getAttribute('data-dashed') === '1', e.bend, e.radialR));
+      p.getAttribute('data-dashed') === '1', e.bend, e.radialR);
+    // Same outline, same ends: the bend, the coordinates and the gradient
+    // below are all derived from them and are already right.
+    if (p.getAttribute('d') === d) return;
+    p.setAttribute('d', d);
     // A repack can add or remove the stagger (a filter changes the leaf count),
     // so the bend is rewritten, not just read back.
     if (e.bend > 0 && e.bend < 1) p.setAttribute('data-bend', e.bend);
@@ -30246,6 +30528,7 @@ function repackLayout() {
   applyFilters();
   updateSummary();
   markMapGeometryChanged();
+  _drawnLayoutSig = layoutSig(positions);
   return positions;
 }
 
@@ -30759,7 +31042,18 @@ function renderWeekPickerFold() {
 // rebuild the `d` (and its gradient coords). Newly revealed nodes/edges grow out
 // of their nearest still-visible ancestor. One rAF loop drives everything so
 // nodes and lines share a clock and never drift apart.
+// The slide in flight, so a switch pressed mid-slide (W tapped twice) can stop
+// it before starting its own: two loops would fight over the same transforms,
+// and the older one's end would re-enable transitions under the newer fade.
+let _activeSlide = null;
+
 function animateViewSlide(fromPos) {
+  if (_activeSlide) {
+    _activeSlide.cancelled = true;
+    _activeSlide.fadeIns.forEach(f => { f.el.style.opacity = ''; });
+    _activeSlide = null;
+    document.getElementById('main-svg')?.classList.remove('view-sliding');
+  }
   const nodesLayer = document.getElementById('nodes-layer');
   const linesLayer = document.getElementById('lines-layer');
   if (!nodesLayer || typeof nodesLayer.querySelectorAll !== 'function') return;
@@ -30767,18 +31061,21 @@ function animateViewSlide(fromPos) {
   const toPos = computeLayout(); // matches what render() just drew (new level)
   const originFor = (id) => nearestPlacedPos(fromPos, id);
 
-  // Newly revealed elements do not fade. They slide out of their nearest still
-  // visible ancestor and are painted at full opacity from the first frame.
+  // Newly revealed elements fade in while they slide out of their nearest still
+  // visible ancestor. The fade is written by this rAF loop, on the same eased
+  // clock as the slide, with every CSS opacity transition on the map switched
+  // off for the duration (#main-svg.view-sliding).
   //
   // Two earlier attempts are worth not repeating. Writing style.opacity per
-  // frame retargets a live CSS transition on every appearing element sixty
-  // times a second: 33.3 ms/frame for 360 elements at 6x CPU throttle, against
-  // an 8.3 ms idle floor. Handing the same fade to CSS - pin to 0 during setup,
-  // release to the target on the first frame - moved that cost off the main
-  // thread but onto the compositor, where it is far worse. A running opacity
-  // transition promotes its element to its own composited layer, and the tween
-  // rewrites every appearing element's transform (or its path `d`) on every
-  // frame, so each of those layers has to be re-rastered every frame.
+  // frame while `transition: opacity` was live retargeted a running CSS
+  // transition on every appearing element sixty times a second: 33.3 ms/frame
+  // for 360 elements at 6x CPU throttle, against an 8.3 ms idle floor. Handing
+  // the fade to CSS instead - pin to 0 during setup, release to the target on
+  // the first frame - moved that cost off the main thread onto the compositor,
+  // where it is far worse. A running opacity transition promotes its element to
+  // its own composited layer, and the tween rewrites every appearing element's
+  // transform (or its path `d`) on every frame, so each of those layers has to
+  // be re-rastered every frame.
   //
   // Traced on a Galaxy S22 Ultra, one Rocks -> Sand switch, 215 nodes and 215
   // edges with 386 of them appearing:
@@ -30786,20 +31083,17 @@ function animateViewSlide(fromPos) {
   //   transitions dormant ... 4 layers,   33 raster tasks,  34 dropped frames
   //   transitions running ... 412 layers, 1602 raster tasks, 111 dropped frames
   //
-  // With them running, raster and the GPU process both sit at 80-90% for the
-  // length of the slide and keep draining for 650 ms after it ends.
-  //
-  // The fade was in fact dormant nearly always: an appearing element leaves
-  // display:none in the repack task and has its opacity released in the very
-  // next rAF, so its first resolved style is already the target and CSS starts
-  // no transition. A style recalc landing between those two points is enough to
-  // wake it - after a soft keyboard has opened and closed, one reliably does.
-  // That made the switch smooth or unusable depending on whether the user had
-  // typed recently, which is the actual bug being fixed here. Not fading is the
-  // behaviour the device already had whenever it was fast.
-  //
-  // A fade belongs after the slide settles, where geometry is static and a
-  // composited opacity animation costs what it is supposed to cost.
+  // A plain opacity write with no transition behind it is neither: there is
+  // nothing to retarget and nothing animating, so no element is promoted and the
+  // element is repainted in the same pass its moved transform or `d` already
+  // costs. Writes are rounded to 0.05 and skipped when unchanged.
+  const fadeIns = [];
+  const markFadeIn = (el) => {
+    const target = parseFloat(el.getAttribute('opacity'));
+    fadeIns.push({ el, target: Number.isNaN(target) ? 1 : target, last: '0' });
+    el.style.opacity = '0';
+  };
+  const svgEl = document.getElementById('main-svg');
 
   // Node tweens: from old (or ancestor origin) center → new center.
   const nodeTweens = [];
@@ -30808,6 +31102,7 @@ function animateViewSlide(fromPos) {
     if (!to) return;
     const appearing = !fromPos[g.dataset.id];
     const from = appearing ? originFor(g.dataset.id) : fromPos[g.dataset.id];
+    if (appearing) markFadeIn(g);
     if (!appearing && from.x === to.x && from.y === to.y) return;
     nodeTweens.push({ g, fx: from.x, fy: from.y, tx: to.x, ty: to.y });
   });
@@ -30831,6 +31126,7 @@ function animateViewSlide(fromPos) {
     const sx1 = fx1 + (pOld.x - pNew.x), sy1 = fy1 + (pOld.y - pNew.y);
     const sx2 = fx2 + (cOld.x - cNew.x), sy2 = fy2 + (cOld.y - cNew.y);
     const appearing = !fromPos[toId];
+    if (appearing) markFadeIn(p);
     if (!appearing && sx1 === fx1 && sy1 === fy1 && sx2 === fx2 && sy2 === fy2) return;
     edgeTweens.push({ p, sx1, sy1, sx2, sy2, fx1, fy1, fx2, fy2, sws, swe,
       dashed: p.getAttribute('data-dashed') === '1',
@@ -30838,7 +31134,11 @@ function animateViewSlide(fromPos) {
       radialR: parseFloat(p.getAttribute('data-radial')) || undefined });
   });
 
-  if (!nodeTweens.length && !edgeTweens.length) return;
+  if (!nodeTweens.length && !edgeTweens.length && !fadeIns.length) return;
+  // Set in the same task as the pins above, so no transition can start from them.
+  if (svgEl) svgEl.classList.add('view-sliding');
+  const slide = { cancelled: false, fadeIns };
+  _activeSlide = slide;
 
   const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   // Only the path is re-derived per frame. Each edge's gradient is
@@ -30854,8 +31154,10 @@ function animateViewSlide(fromPos) {
     ed.p.setAttribute('d', taperedPathD(x1, y1, x2, y2, ed.sws, ed.swe, ed.dashed, ed.bend, ed.radialR));
   };
   let t0 = null;
-  probeMark('slide:start', nodeTweens.length + ' nodes, ' + edgeTweens.length + ' edges');
+  probeMark('slide:start', nodeTweens.length + ' nodes, ' + edgeTweens.length +
+    ' edges, ' + fadeIns.length + ' fading');
   const frame = (now) => {
+    if (slide.cancelled) return;
     if (t0 === null) t0 = now;
     markMapGeometryChanged();
     const raw = Math.min(1, (now - t0) / VIEW_SLIDE_MS);
@@ -30868,10 +31170,19 @@ function animateViewSlide(fromPos) {
         ed.sx1 + (ed.fx1 - ed.sx1) * e, ed.sy1 + (ed.fy1 - ed.sy1) * e,
         ed.sx2 + (ed.fx2 - ed.sx2) * e, ed.sy2 + (ed.fy2 - ed.sy2) * e);
     });
+    fadeIns.forEach(f => {
+      const v = String(Math.round(f.target * e * 20) / 20);
+      if (v !== f.last) { f.el.style.opacity = v; f.last = v; }
+    });
     if (raw < 1) { requestAnimationFrame(frame); return; }
-    // Settle on exact final geometry.
+    // Settle on exact final geometry. Clearing the inline opacity hands each
+    // element back to its own attribute, the value the fade just reached, so
+    // dropping .view-sliding after it starts no transition.
     nodeTweens.forEach(n => n.g.setAttribute('transform', `translate(${n.tx},${n.ty})`));
     edgeTweens.forEach(ed => setEdge(ed, ed.fx1, ed.fy1, ed.fx2, ed.fy2));
+    fadeIns.forEach(f => { f.el.style.opacity = ''; });
+    if (svgEl) svgEl.classList.remove('view-sliding');
+    _activeSlide = null;
     applyFilters(); // re-settle virtual-done styling the tween may have skipped
     probeMark('slide:end');
     probeScheduleTail();

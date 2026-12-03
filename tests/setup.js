@@ -395,6 +395,7 @@ updateIDBMethods();
 
 // UI/DOM Stubs to prevent crashes in VM
 render = () => {};
+patchMap = () => {};
 applyAutoLayout = () => {};
 updateColorDots = () => {};
 updateSvgFilters = () => {};
