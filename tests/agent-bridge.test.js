@@ -1706,6 +1706,11 @@ describe('vision', () => {
     });
 
     test('vision_activity: weeks default 4, up to 26; out of range is bad_args; an unknown id not_found', async () => {
+      // The weeks seeded here are counted back from today, and a week that is the
+      // one in view is read from memory, not from IndexedDB. Park the view on next
+      // week, which the window never reaches, so no calendar week makes the fixed
+      // week of the shared setup coincide with a seeded one.
+      _state.setWeekKey(wkey(-1));
       await sandbox.saveWeekIDB(wkey(4), weekRec([{ id: 't1', label: 'Old', vision: 'nv2', done: true, doneAt: doneAt(4) }]));
       await sandbox.saveWeekIDB(wkey(20), weekRec([{ id: 't2', label: 'Older', vision: 'nv2', done: true, doneAt: doneAt(20) }]));
       expect((await call('vision_activity', {})).intentions).toEqual([]);
