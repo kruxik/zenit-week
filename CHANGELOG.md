@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [CalVer](https://calver.org/) - `vYYYY.MM.DD[.N]`.
 
+## [v2026.12.03] - 2026-12-03
+
+### Fixed
+
+- **view-slide:** Revealed nodes fade in again, driven by the slide's own loop with transitions off
+
 ## [v2026.12.01.1] - 2026-12-01
 
 ### Fixed
