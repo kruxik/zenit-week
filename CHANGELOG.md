@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [CalVer](https://calver.org/) - `vYYYY.MM.DD[.N]`.
 
+## [v2026.12.04] - 2026-12-04
+
+### Fixed
+
+- **vision:** A device seeds its areas only after Drive has answered, and an untouched signed-out seed gives way to Drive's vision
+- **reload:** The installed app reopens the week it left on a refresh
+- **reload:** A refresh keeps the view when Start view is Vision or boot is interrupted
+
 ## [v2026.12.03] - 2026-12-03
 
 ### Fixed
