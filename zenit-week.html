@@ -11,7 +11,7 @@
                'sha256-EPGZjovq0Kjq/10kGEwCWc50/T56b8fghLAb3TtJEoQ='
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
-               'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
+               'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
                'sha256-AlysJayte5I3eJPm4VJs6mGMABgiM6rr+GSic4+1vUI=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
@@ -4692,7 +4692,12 @@ function isProductionHost(hostname) {
       var weak = false;
       if (mq && mq('(prefers-reduced-motion: reduce)').matches) weak = true;
       else if (mq && mq('(prefers-reduced-transparency: reduce)').matches) weak = true;
-      else {
+      // Brave's fingerprinting protection reports made-up hardware, drawn
+      // anew per site and session and always at or below the truth: a 14-core
+      // 48 GB desktop can read as 4 cores / 4 GB. Numbers that are invented
+      // say nothing about the device, so there only the explicit preferences
+      // above count.
+      else if (!navigator.brave) {
         var mem = navigator.deviceMemory;          // GB, Chromium-only, capped at 8
         var cores = navigator.hardwareConcurrency; // logical CPU cores
         if (mem !== undefined && cores !== undefined) weak = (mem <= 4 && cores <= 4);
