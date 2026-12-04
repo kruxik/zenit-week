@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-A3bziG6qFFDtqujlfYNJYaSf7C9u5N3CJmmq3bwv9n0=';
+               'sha256-5nUhx9D3ILT0hGsdYxJ0jhO2RJn6BtOMhZmsfLZXmmM=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -7284,7 +7284,13 @@ async function loadVisionForView(week) {
   if (raw) return validateAndRepairVision(raw);
 
   let driveAnswer = 'absent';
-  if (googleAccessToken) {
+  // Signed in is the stored session, not the token: a boot straight into the
+  // Vision gets here while the session restore is still on its way, and a
+  // seed made in that gap is a second set of areas once Drive's arrives. The
+  // refresh joins the one in flight; with no token at the end of it Drive
+  // could not be asked, which is 'error' and never a seed.
+  if (!googleAccessToken && getStoredAuth()?.hasSession) _handleRefreshResult(await silentRefresh());
+  if (googleAccessToken || getStoredAuth()?.hasSession) {
     driveAnswer = await syncVisionFromDrive();
     try { raw = await loadValueIDB(VISION_STORAGE_KEY); } catch { raw = null; }
     if (raw) return validateAndRepairVision(raw);
@@ -7297,8 +7303,53 @@ async function loadVisionForView(week) {
     BRANCH_COLORS[id] = deriveBranchPalette(BRANCH_COLORS[from]?.main || pickBranchColor());
   }
   saveBranchColors();
-  await saveVision(record);
+  if (await saveVision(record)) markVisionSeed(record);
   return record;
+}
+
+// A seed made before sign-in (a new device, a signed-out start) is this
+// device's guess at the areas, under ids no other device knows. It is noted
+// here, outside the record, until it either reaches Drive (the account had no
+// vision: the seed is the vision now) or meets the vision Drive already holds.
+// In the second case a seed nobody has touched is dropped rather than merged
+// (dropUntouchedVisionSeed): merged, its areas would sit beside Drive's as
+// duplicates on every device, forever. Any edit makes it the person's own and
+// it merges like any other record.
+const VISION_SEED_KEY = 'zenit-week-vision-seed';
+
+function markVisionSeed(record) {
+  const ts = record.nodes[0]?._ts;
+  try { localStorage.setItem(VISION_SEED_KEY, JSON.stringify({ ts, count: record.nodes.length })); } catch (_) { /* storage unavailable */ }
+}
+
+function clearVisionSeedMark() {
+  try { localStorage.removeItem(VISION_SEED_KEY); } catch (_) { /* storage unavailable */ }
+}
+
+// Untouched: exactly the nodes the seed made, each still carrying the seed's
+// stamp, and nothing deleted. Moving an area is layout (`_posTs`) and does not
+// make the seed the person's own; renaming, adding or deleting does.
+function isUntouchedVisionSeed(record) {
+  let mark = null;
+  try { mark = JSON.parse(localStorage.getItem(VISION_SEED_KEY) || 'null'); } catch (_) { return false; }
+  if (!mark || !Number.isFinite(mark.ts) || !record || !Array.isArray(record.nodes)) return false;
+  if ((record.tombstones || []).length) return false;
+  return record.nodes.length === mark.count && record.nodes.every(n => n._ts === mark.ts);
+}
+
+// The local side of a vision merge, with an untouched seed taken out when the
+// remote brings areas of its own. The seed never left this device, so nothing
+// needs burying; its palettes go with it.
+function dropUntouchedVisionSeed(local, remote) {
+  if (!remote.nodes.some(n => n.type === 'branch') || !isUntouchedVisionSeed(local)) return local;
+  for (const n of local.nodes) {
+    if (n.type !== 'branch') continue;
+    delete BRANCH_COLORS[n.id];
+    delete BRANCH_CONFIG[n.id];
+  }
+  saveBranchColors();
+  clearVisionSeedMark();
+  return { ...emptyVision(), crdtVersion: local.crdtVersion || 0 };
 }
 
 // The Vision's openWeekIntoView: the record becomes the one in view. No
@@ -7403,6 +7454,7 @@ async function mergeRemoteVision(remoteRaw) {
       try { local = await loadValueIDB(VISION_STORAGE_KEY); } catch { local = null; }
       local = validateAndRepairVision(local);
     }
+    local = dropUntouchedVisionSeed(local, remote);
     const merged = validateAndRepairVision(mergeWeekData(structuredClone(local), remote, VISION_STORAGE_KEY));
     // So a later undo keeps what another device added, as it does for a week.
     _recordRemoteArrivals(VISION_STORAGE_KEY, local, merged);
@@ -12408,7 +12460,10 @@ async function syncVisionToDrive() {
   const result = await driveUploadMultipart(VISION_STORAGE_KEY, json,
     { savedAt: String(savedAt), contentHash: String(hash) },
     { maxRetries: 3, forgetOn404: true, label: 'syncVisionToDrive' });
-  if (result === 'ok') visionSyncedHash = hash;
+  if (result === 'ok') {
+    visionSyncedHash = hash;
+    clearVisionSeedMark(); // on Drive now: the account's vision, no longer a local guess
+  }
 }
 
 // Pulls the vision file and merges it in. Resolves to what Drive answered:
