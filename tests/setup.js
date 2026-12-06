@@ -909,7 +909,7 @@ export const {
   nodeDisplayLabel,
   dayAbbr,
   resolveMagicDayTokens,
-  magicTokenResolvesToNextWeek,
+  magicTokenTargetWeek,
   hasNowToken,
   pinToTopOfAgenda,
   restoreToAgendaOrder,

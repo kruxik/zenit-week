@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-AlysJayte5I3eJPm4VJs6mGMABgiM6rr+GSic4+1vUI=';
+               'sha256-oKfOKB/Aehw4DZyKRl8r2s6UnCstc6Bzgz1oiH0yNLk=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -9681,22 +9681,33 @@ function resolveMagicDayTokens(label, now = new Date()) {
   });
 }
 
-// True when freezing this label would resolve a relative-day token to a weekday
-// that belongs to the *next* ISO week rather than the current one. ISO weeks run
-// Monday→Sunday, so the only crossing case is "tomorrow"/"zítra" evaluated on a
-// Sunday (tomorrow = Monday, the first day of next week). "today"/"now" never
-// cross - they resolve to the current day, still inside this week. Callers use
-// this to relocate a freshly-tagged node to next week (see submitQuickAdd /
-// commitEdit); otherwise it would freeze to "(Mo)" and land on the long-past
-// Monday of the current week instead of next Monday as the user intended.
-function magicTokenResolvesToNextWeek(label, now = new Date()) {
-  if (now.getDay() !== 0) return false; // 0 = Sunday; only Sunday's tomorrow crosses
-  const groups = (label || '').match(/\(([^)]+)\)/g);
-  if (!groups) return false;
-  return groups.some(g => {
-    const tokens = g.slice(1, -1).split(/[\s,]+/).map(tk => tk.toLowerCase()).filter(Boolean);
-    return tokens.some(tk => SCHED_TOMORROW_TOKENS.has(tk));
-  });
+// The ISO week the label's relative-day words point into, or null when it has
+// none. A relative word names a real date - today, or the day after - so the
+// task belongs to that date's week whatever week is in view: "tomorrow" typed
+// on a Sunday while looking at next week is next week's Monday, not the Monday
+// of the week after. When the label holds several relative words, the first
+// one written decides ("(today, tomorrow)" on a Sunday stays in this week).
+// Callers move the task there when it is not the week in view (see commitEdit
+// and submitQuickAdd); resolveMagicDayTokens only names the weekday.
+function magicTokenTargetWeek(label, now = new Date()) {
+  const groups = (label || '').match(/\(([^)]+)\)/g) || [];
+  for (const g of groups) {
+    for (const tk of g.slice(1, -1).split(/[\s,]+/).map(x => x.toLowerCase())) {
+      const ahead = SCHED_TOMORROW_TOKENS.has(tk) ? 1
+        : (SCHED_TODAY_TOKENS.has(tk) || SCHED_NOW_TOKENS.has(tk)) ? 0 : null;
+      if (ahead === null) continue;
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead);
+      const { year, week } = getISOWeek(date);
+      return weekKey(year, week);
+    }
+  }
+  return null;
+}
+
+// The toast for a task a relative-day word sent out of the week in view. The
+// target is always today's week or the one after it (tomorrow on a Sunday).
+function movedToWeekToastKey(targetWeek) {
+  return targetWeek === todayWeekKey() ? 'toast.movedToThisWeek' : 'toast.movedToNextWeek';
 }
 
 // Returns true when the label has a "now"/"teď" token inside any (…) group.
@@ -13377,6 +13388,7 @@ const TRANSLATIONS = {
     'menu.disposable':            'Disposable',
     'menu.nextWeek':              'Next week',
     'toast.movedToNextWeek':      'Added to next week',
+    'toast.movedToThisWeek':      'Added to this week',
     'bridge.toast.add_task':      'Added {label}',
     'bridge.toast.rename_task':   'Renamed to {label}',
     'bridge.toast.move_task':     'Moved {label} to {target}',
@@ -13955,6 +13967,7 @@ const TRANSLATIONS = {
     'menu.disposable':            'Jednorázové',
     'menu.nextWeek':              'Příští týden',
     'toast.movedToNextWeek':      'Přidáno do příštího týdne',
+    'toast.movedToThisWeek':      'Přidáno do tohoto týdne',
     'bridge.toast.add_task':      'Přidán úkol {label}',
     'bridge.toast.rename_task':   'Přejmenováno na {label}',
     'bridge.toast.move_task':     'Přesunuto: {label} → {target}',
@@ -19459,23 +19472,25 @@ function commitEdit(followUp = 'auto') {
     return;
   }
 
-  // Detect before applyMagicLabel freezes the token away: a new node tagged
-  // "tomorrow" on a Sunday belongs to next week, not this week's past Monday.
-  const crossesNextWeek = isNew && !isVisionInView() && magicTokenResolvesToNextWeek(label);
+  // Read before applyLabelEdit freezes the words away: "today" and "tomorrow"
+  // name real dates, so a task tagged with one belongs to that date's week, not
+  // to the week in view. A new task and a rename alike.
+  const targetWeek = isVisionInView() ? null : magicTokenTargetWeek(label);
 
   const node = findNode(nodeId);
   if (node) {
     const nodesBefore = weekData.nodes.length;
     applyLabelEdit(nodeId, label, { isNew, originalLabel, replaceDays: daysShown, stampFilterDay: true });
 
-    if (crossesNextWeek && node.type === 'activity') {
-      // "tomorrow" on a Sunday froze to "(Mo)" - relocate to next week. The
-      // node's add was already snapshotted by startAddNode, so skip move's own
-      // snapshot. Hold the atomic op (opened in _openInlineInput) open until the
-      // async move + saves finish, then close it - and skip the follow-up
-      // sibling/child chain, which the user didn't ask for when tagging tomorrow.
-      moveNodeToWeek(nodeId, { takeSnap: false }).finally(() => {
-        showToast(t('toast.movedToNextWeek'));
+    if (targetWeek && targetWeek !== currentWeekKey && node.type === 'activity'
+        && !node.dayChild && !node.tickChild) {
+      // The edit was already snapshotted when the editor opened, so skip move's
+      // own snapshot: one undo reverses the edit and the move. Hold the atomic
+      // op (opened in _openInlineInput) open until the async move + saves
+      // finish, then close it - and skip the follow-up sibling/child chain,
+      // which the user didn't ask for when naming a day in another week.
+      moveNodeToWeek(nodeId, { offset: weekDistance(currentWeekKey, targetWeek), takeSnap: false }).finally(() => {
+        showToast(t(movedToWeekToastKey(targetWeek)));
         endAtomicOp();
       });
       return;
@@ -30004,7 +30019,7 @@ function openSettings() {
   }
 
   // Items stored this session, oldest first: { id, label, typed, branch,
-  // movedToNextWeek }. `label` is what the node was stored as, `typed` what the
+  // movedToWeek }. `label` is what the node was stored as, `typed` what the
   // user wrote. The strip shows the last RECENT_MAX still in the week.
   // The rows are rebuilt from the live nodes, so a menu action, a rename or an
   // undo shows up here without each path having to know about the strip.
@@ -30012,10 +30027,10 @@ function openSettings() {
 
   // A row is the agenda's swipe shell around a slim item: swipe left for the
   // context menu, swipe right for done, right-click and double-click as on any
-  // agenda row. A task sent on to next week is no longer in this week, so its
+  // agenda row. A task sent on to another week is no longer in this one, so its
   // row is only a receipt.
   function buildRecentRow(entry) {
-    const node = entry.movedToNextWeek ? null : findNode(entry.id);
+    const node = entry.movedToWeek ? null : findNode(entry.id);
     // The map's own colour rules, so a row reads as its node does. Font size
     // stays put: priority scales a node on the map, never a row here.
     const vis = node ? getNodeVisuals(node.id) : null;
@@ -30080,10 +30095,10 @@ function openSettings() {
       // Agenda's to show, not a just-added receipt's.
     }
 
-    if (entry.movedToNextWeek) {
+    if (entry.movedToWeek) {
       const note = document.createElement('span');
       note.className = 'qab-recent-note';
-      note.textContent = '→ ' + t('menu.nextWeek');
+      note.textContent = '→ ' + t(entry.movedToWeek === todayWeekKey() ? 'weekpicker.thisWeek' : 'menu.nextWeek');
       item.appendChild(note);
     }
 
@@ -30124,7 +30139,7 @@ function openSettings() {
     if (recentRow.querySelector('.agenda-rename-input')) return;
     // A deleted task is hidden, not forgotten: an undo brings its node back,
     // and with it the row.
-    const shown = recent.filter(e => e.movedToNextWeek || findNode(e.id)).slice(-RECENT_MAX);
+    const shown = recent.filter(e => e.movedToWeek || findNode(e.id)).slice(-RECENT_MAX);
     recentRow.replaceChildren(...shown.map(buildRecentRow));
   }
   window.refreshQuickAddRecent = () => {
@@ -30147,10 +30162,10 @@ function openSettings() {
   // the day selectors as written; only relative-day words are frozen, so a
   // "tomorrow" reads as the day it was stored on. `label` is the node's label
   // after applyMagicLabel, the baseline that tells a later rename apart.
-  function addRecent(id, label, typed, branchId, movedToNextWeek) {
+  function addRecent(id, label, typed, branchId, movedToWeek) {
     // FIFO - oldest first, newest lands directly above the input, so the strip
     // reads in the order the items were typed.
-    recent.push({ id, label, typed, branch: branchId, movedToNextWeek });
+    recent.push({ id, label, typed, branch: branchId, movedToWeek });
     refreshRecent();
     // Only the arrival animates; a rebuild after an edit must not replay it.
     recentRow.lastElementChild?.classList.add('qab-recent-new');
@@ -30204,11 +30219,13 @@ function openSettings() {
     const label = input.value.trim();
     if (!label || !selectedBranchId) return;
 
-    // Detect before applyMagicLabel freezes the token away: "tomorrow" on a
-    // Sunday belongs to next week, not this week's long-past Monday. The Vision
-    // has no days and no inbox: its label is literal and the intention is filed.
+    // Read before applyMagicLabel freezes the words away: "today" and
+    // "tomorrow" name real dates, so the task belongs to that date's week, not
+    // to the week in view. The Vision has no days and no inbox: its label is
+    // literal and the intention is filed.
     const vision = isVisionInView();
-    const crossesNextWeek = !vision && magicTokenResolvesToNextWeek(label);
+    const targetWeek = vision ? null : magicTokenTargetWeek(label);
+    const movedToWeek = targetWeek && targetWeek !== currentWeekKey ? targetWeek : null;
 
     // Create the inbox node through the same two halves the map editor and the
     // agent bridge use (insertChildTask + applyLabelEdit, finishNewTask below),
@@ -30219,16 +30236,16 @@ function openSettings() {
     const node = insertChildTask(branch, vision ? { label: '' } : { label: '', inbox: true });
     applyLabelEdit(node.id, label.slice(0, 200), { isNew: true });
 
-    // Capture before the possible move - after it the node lives in next week's
-    // data and findNode() no longer resolves it.
+    // Capture before the possible move - after it the node lives in another
+    // week's data and findNode() no longer resolves it.
     const storedLabel = findNode(node.id)?.label || node.label;
 
-    if (crossesNextWeek) {
-      // Node was created in this week then frozen to "(Mo)"; relocate the whole
-      // node to next week where that Monday actually lives. The snapshot above
-      // already captured pre-add state, so skip move's own snapshot (one undo
-      // reverses the add+move). move() saves both weeks and re-renders.
-      await moveNodeToWeek(node.id, { takeSnap: false });
+    if (movedToWeek) {
+      // Node was created in the week in view, then its relative word froze to a
+      // weekday of another week; relocate the whole node there. The snapshot
+      // above already captured pre-add state, so skip move's own snapshot (one
+      // undo reverses the add+move). move() saves both weeks and re-renders.
+      await moveNodeToWeek(node.id, { offset: weekDistance(currentWeekKey, movedToWeek), takeSnap: false });
     } else {
       finishNewTask(node.id);
       saveMapRecord();
@@ -30239,7 +30256,7 @@ function openSettings() {
     // Stay open for the next item: the receipt strip confirms the store, and
     // keeping focus means the mobile keyboard never dismisses between entries.
     const typed = label.slice(0, 200);
-    addRecent(node.id, storedLabel, vision ? typed : resolveMagicDayTokens(typed), selectedBranchId, crossesNextWeek);
+    addRecent(node.id, storedLabel, vision ? typed : resolveMagicDayTokens(typed), selectedBranchId, movedToWeek);
     input.value = '';
     if (panel.classList.contains('is-open')) input.focus();
   }
