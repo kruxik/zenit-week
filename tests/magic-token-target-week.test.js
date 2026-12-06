@@ -142,4 +142,17 @@ describe('commitEdit with a relative-day word in another week', () => {
     expect(findNode('n1')).toBeTruthy();
     expect(activities('2026-50')).toEqual([]);
   });
+
+  test('viewing next week, new "(now)" moves to this week and tops today\'s Agenda', async () => {
+    setUp('2026-50', '');
+    const raw = JSON.parse(_state.getLocalStorage('zenit-week-2026-49') || 'null');
+    expect(raw).toBe(null);
+    edit(true, 'Call (now)');
+    await settle();
+    expect(findNode('n1')).toBeFalsy();
+    const week = JSON.parse(_state.getLocalStorage('zenit-week-2026-49'));
+    const leaf = week.nodes.find(n => n.dayChild);
+    expect(leaf?.dayIndex).toBe(0);
+    expect(week.agendaOrder?.['0-pending']?.ids?.[0]).toBe(leaf.id);
+  });
 });

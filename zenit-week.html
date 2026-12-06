@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-oKfOKB/Aehw4DZyKRl8r2s6UnCstc6Bzgz1oiH0yNLk=';
+               'sha256-xup/nMCr2kFpOc6C4H1g6SFtfyuXvOShlmhw23H5fvo=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -9723,11 +9723,6 @@ function hasNowToken(label) {
   return false;
 }
 
-// Prepends nodeId to today's agenda group order, putting the node first in the
-// Agenda view. Group is "done" or "pending" based on the node's current done
-// state. Skipped when the current week is not the real-world current ISO week
-// (cross-week edit) - the pinning would write into a week the user isn't
-// viewing as "today" and is therefore meaningless.
 // Every { tabKey, groupKey, rowId } agenda row this activity contributes as a
 // pending item: its scheduled day(s) and, on the current week, any past day's
 // overdue group; or all 7 day tabs' Any-day section for an unscheduled leaf.
@@ -9784,13 +9779,22 @@ function agendaRowsForNode(node) {
 function pinToTopOfAgenda(nodeId) {
   const node = findNode(nodeId);
   if (!node) return;
-  if (!weekData.agendaOrder) weekData.agendaOrder = {};
+  prependAgendaRows(weekData, agendaRowsForNode(node));
+}
+
+// Puts each row first in its agenda group of the week record `data`. `mapId`
+// renames a row id on the way, for a week whose copy of the node has new ids
+// (a "(now)" task moved to today's week, see moveNodeToWeek).
+function prependAgendaRows(data, rows, mapId = id => id) {
+  if (!data.agendaOrder) data.agendaOrder = {};
   const ts = Date.now();
-  for (const { tabKey, groupKey, rowId } of agendaRowsForNode(node)) {
+  for (const { tabKey, groupKey, rowId: srcId } of rows) {
+    const rowId = mapId(srcId);
+    if (!rowId) continue;
     const key = `${tabKey}-${groupKey}`;
-    const existing = weekData.agendaOrder[key];
+    const existing = data.agendaOrder[key];
     const oldIds = Array.isArray(existing) ? existing : (existing?.ids ?? []);
-    weekData.agendaOrder[key] = { ids: [rowId, ...oldIds.filter(id => id !== rowId)], ts };
+    data.agendaOrder[key] = { ids: [rowId, ...oldIds.filter(id => id !== rowId)], ts };
   }
 }
 
@@ -15948,7 +15952,9 @@ function leafDayFree(destDays, dayIdx) {
 // distance it allows (see rescheduleTargetKind). `day` picks the node's weekday in the destination week: omitted keeps the
 // day it already wears, null clears it to Any day, 0-6 sets that one day.
 // A day leaf moved with null lands as its parent's task with no day.
-async function moveNodeToWeek(nodeId, { offset = 1, takeSnap = true, day } = {}) {
+// `pinToTop` puts the copy's rows first in their agenda groups there: a "(now)"
+// task typed in another week keeps its place at the top of today's Agenda.
+async function moveNodeToWeek(nodeId, { offset = 1, takeSnap = true, day, pinToTop = false } = {}) {
   // Week-only: the Vision has no weeks to move to. Refused here, at the function, so the
   // menu, the keyboard and the bridge all meet the same wall - no snapshot, no toast.
   if (isVisionInView()) return;
@@ -16248,6 +16254,8 @@ async function moveNodeToWeek(nodeId, { offset = 1, takeSnap = true, day } = {})
       p._ts = Date.now();
       delete p._demo;
     }
+
+    if (pinToTop) prependAgendaRows(nextData, agendaRowsForNode(live), id => oldToNew.get(id));
 
     await saveWeek(nextKey, nextData);
     return { subtreeIds, originalParentId: live.parent, tickChild: !!live.tickChild, addedIds, touchedIds, destRawBefore };
@@ -19489,7 +19497,9 @@ function commitEdit(followUp = 'auto') {
       // op (opened in _openInlineInput) open until the async move + saves
       // finish, then close it - and skip the follow-up sibling/child chain,
       // which the user didn't ask for when naming a day in another week.
-      moveNodeToWeek(nodeId, { offset: weekDistance(currentWeekKey, targetWeek), takeSnap: false }).finally(() => {
+      moveNodeToWeek(nodeId, {
+        offset: weekDistance(currentWeekKey, targetWeek), takeSnap: false, pinToTop: hasNowToken(label),
+      }).finally(() => {
         showToast(t(movedToWeekToastKey(targetWeek)));
         endAtomicOp();
       });
@@ -30245,7 +30255,9 @@ function openSettings() {
       // weekday of another week; relocate the whole node there. The snapshot
       // above already captured pre-add state, so skip move's own snapshot (one
       // undo reverses the add+move). move() saves both weeks and re-renders.
-      await moveNodeToWeek(node.id, { offset: weekDistance(currentWeekKey, movedToWeek), takeSnap: false });
+      await moveNodeToWeek(node.id, {
+        offset: weekDistance(currentWeekKey, movedToWeek), takeSnap: false, pinToTop: hasNowToken(label),
+      });
     } else {
       finishNewTask(node.id);
       saveMapRecord();
