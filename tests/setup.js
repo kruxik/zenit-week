@@ -499,6 +499,13 @@ _state.triggerKeydown = function(e) { _windowKeydownHandler(e); };
 _state.setHoveredNode = function(id) { hoveredNodeId = id; };
 _state.getHoveredNode = function() { return hoveredNodeId; };
 _state.getKbFocus = function() { return kbFocusId; };
+// The mouse position and the hit test behind resyncHoverToPointer: the mock
+// document has neither a pointer nor a layout to ask.
+_state.setMouseOver = function(nodeId) {
+  _mousePos = nodeId === undefined ? null : { x: 10, y: 10 };
+  document.elementFromPoint = () => (nodeId ? { closest: () => ({ getAttribute: () => nodeId }) } : null);
+};
+_state.resyncHover = function() { resyncHoverToPointer(); };
 _state.setKbFocusId = function(id) { kbFocusId = id; };
 _state.getDayFilter = function() { return activeDayFilter; };
 _state.getElement = function(id) { return document.getElementById(id); };

@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-xup/nMCr2kFpOc6C4H1g6SFtfyuXvOShlmhw23H5fvo=';
+               'sha256-KqxHRajKhrImu9P1ZlYn/plYn8XNRS61GWLCybiIYFc=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -21759,6 +21759,7 @@ function render() {
 
   attachNodeListeners();
   dropHoverIfPruned(positions);
+  resyncHoverToPointer();
   applyFilters();
   updateSummary();
   applyFocusDim();
@@ -21870,6 +21871,33 @@ function paintKbFocus() {
 function dropHoverIfPruned(positions) {
   if (hoveredNodeId && !positions[hoveredNodeId]) hoveredNodeId = null;
   if (kbFocusId && !positions[kbFocusId]) clearKbFocus();
+}
+
+// Where the mouse was last seen, in client coordinates; null until it moves
+// (and for good on touch, where nothing hovers).
+let _mousePos = null;
+
+// A rebuild or a programmatic jump of the view changes what is under a mouse
+// that did not move. The element that owed the mouseleave is gone, so the event
+// never comes, and an id that survives the change - a branch, a task that lives
+// in both weeks - stays "hovered" somewhere the pointer is not: the next node
+// hotkey then edits it from the empty canvas. This asks the page what is really
+// there. The keyboard ring is not the pointer's and is left alone; with no
+// mouse seen there is nothing to ask.
+function hoverAfterRebuild(hovered, kbFocus, nodeIdAtPointer) {
+  if (hovered === null || hovered === kbFocus) return hovered;
+  return nodeIdAtPointer();
+}
+
+function nodeIdUnderMouse() {
+  const el = document.elementFromPoint(_mousePos.x, _mousePos.y);
+  const g = el && el.closest ? el.closest('.node-group') : null;
+  return g ? g.getAttribute('data-id') : null;
+}
+
+function resyncHoverToPointer() {
+  if (!_mousePos) return;
+  hoveredNodeId = hoverAfterRebuild(hoveredNodeId, kbFocusId, nodeIdUnderMouse);
 }
 
 function clearKbFocus() {
@@ -27620,6 +27648,7 @@ function fitMindmapView() {
     panY = bandMidY;
   }
   applyTransform();
+  resyncHoverToPointer();   // the map just moved under a mouse that did not
   _fitView = { zoom, panX, panY };
 }
 
@@ -28087,6 +28116,8 @@ function clearDragTarget() {
 }
 
 window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') _mousePos = { x: e.clientX, y: e.clientY };
+
   // Update stored pointer position for pinch tracking
   if (activePointers.has(e.pointerId)) {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
