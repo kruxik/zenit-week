@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-KqxHRajKhrImu9P1ZlYn/plYn8XNRS61GWLCybiIYFc=';
+               'sha256-yz+q1Ta4M642K5PVmqCqxn4ibFJNq7oZfxKUAk7LJ1Q=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -13266,6 +13266,8 @@ const TRANSLATIONS = {
     'bridge.pair.bodyNoName':     'Check that your agent shows the same code.\nFor {site}.',
     'bridge.pair.allow':          'Allow',
     'bridge.pair.deny':           'Deny',
+    'bridge.pair.waiting':        'An AI agent wants to connect. Its code appears as soon as you finish what you are doing.',
+    'bridge.ask.waiting':         'An AI agent asks to use Zenit Week. The question appears as soon as you finish what you are doing.',
     'bridge.pair.toast':          'Paired with {client}. Unpair in Settings if this was not you.',
     'bridge.pair.toastNoName':    'Agent paired. Unpair in Settings if this was not you.',
     'help.bridgeTitle':           'AI agents',
@@ -13845,6 +13847,8 @@ const TRANSLATIONS = {
     'bridge.pair.bodyNoName':     'Zkontroluj, že tvůj agent ukazuje stejný kód.\nPro {site}.',
     'bridge.pair.allow':          'Povolit',
     'bridge.pair.deny':           'Zamítnout',
+    'bridge.pair.waiting':        'AI agent se chce připojit. Kód se ukáže, jakmile dokončíš, co právě děláš.',
+    'bridge.ask.waiting':         'AI agent žádá o přístup k Zenit Week. Otázka se ukáže, jakmile dokončíš, co právě děláš.',
     'bridge.pair.toast':          'Spárováno s {client}. Pokud to nebyla tvoje žádost, zruš spárování v Nastavení.',
     'bridge.pair.toastNoName':    'Agent spárován. Pokud to nebyla tvoje žádost, zruš spárování v Nastavení.',
     'help.bridgeTitle':           'AI agenti',
@@ -22136,11 +22140,12 @@ function closeSettings() {
 function _windowKeydownHandler(e) {
   if (editState) return; // Don't interfere with inline editing
 
-  // The week picker's fold, the date picker and the Settings modal own the
-  // keyboard while open: their cells and tabs take the arrows, and a bare
+  // The week picker's fold, the date picker, the Settings modal and the confirm
+  // own the keyboard while open: their cells and tabs take the arrows, and a bare
   // letter must not switch view out from under them. Esc still runs the normal
   // walk, which closes them first.
-  if (isWeekPickerOpen() || isDatePickerOpen() || isSettingsOpen()) {
+  if (isWeekPickerOpen() || isDatePickerOpen() || isSettingsOpen()
+      || (window.isAppConfirmOpen && window.isAppConfirmOpen())) {
     if (e.key === 'Escape') { e.preventDefault(); runEscDismiss(); }
     return;
   }
@@ -29731,11 +29736,20 @@ window.addEventListener('pagehide', _flushOnTeardown);
   let _onSecondary   = null;
   let _onCancel      = null;
   let _openId        = null;
+  let _returnFocus   = null;
 
   // Hides without an outcome - the OK and secondary paths, which have their own.
+  // Focus goes back where the user was (a comment, Quick add), so the dialog only
+  // paused what they were doing; the outcome callbacks run after and may move it on.
   function hideAppConfirm() {
     overlay.classList.remove('visible');
     _onCancel = null;
+    const back = _returnFocus;
+    _returnFocus = null;
+    if (back && back.isConnected && document.activeElement !== back
+        && (!document.activeElement || document.activeElement === document.body || overlay.contains(document.activeElement))) {
+      back.focus?.({ preventScroll: true });
+    }
   }
   // Dismissal: the X, Cancel, the backdrop and Esc. `onCancel` runs once.
   function closeAppConfirm() {
@@ -29751,8 +29765,10 @@ window.addEventListener('pagehide', _flushOnTeardown);
 
   // `highlight` is one short line shown large above the body (a pairing code);
   // `id` lets the caller ask later whether its own dialog is still the one open.
+  // `focusCancel` lands focus on the cancelling answer: a dialog that can open
+  // unasked, mid-typing, must not be approved by the next Enter or Space.
   window.showAppConfirm = function({
-    id = null, title, body, highlight = null,
+    id = null, title, body, highlight = null, focusCancel = false,
     okLabel = 'OK', danger = false, onConfirm,
     secondaryLabel = null, secondaryDanger = false, onSecondary = null,
     cancelLabel = null, onCancel = null,
@@ -29778,8 +29794,12 @@ window.addEventListener('pagehide', _flushOnTeardown);
       _onSecondary = null;
     }
 
+    const active = document.activeElement;
+    if (!overlay.classList.contains('visible')) {
+      _returnFocus = active && active !== document.body && !overlay.contains(active) ? active : null;
+    }
     overlay.classList.add('visible');
-    okBtn.focus();
+    (focusCancel ? cancelBtn : okBtn).focus();
   };
 
   cancelBtn.addEventListener('click', closeAppConfirm);
@@ -31243,8 +31263,8 @@ function _refuseBridgeAgent(conn) {
   try { conn.ws.close(4005, 'blocked'); } catch (_) { /* already closing */ }
 }
 
-// One question per agent name, one dialog at a time, never over the user's
-// editing or another dialog.
+// One question per agent name, one dialog at a time; it waits as pairing does
+// (_bridgeUserOccupied).
 function _askBridgeAgent(name) {
   if (_bridgeAsking.has(name)) return;
   _bridgeAsking.add(name);
@@ -31255,6 +31275,7 @@ function _askBridgeAgent(name) {
 const _bridgeAskers = name => _bridgeConnList().filter(c => c.asking && (c.client || '') === name);
 
 async function _askBridgeAgentNow(name) {
+  if (!_bridgePair) _toastBridgeWait('bridge.ask.waiting');
   while (_bridgeAskers(name).length && (_bridgePair || _bridgeUserOccupied())) {
     await new Promise(r => setTimeout(r, 250));
   }
@@ -31272,6 +31293,7 @@ async function _askBridgeAgentNow(name) {
       secondaryDanger: true,
       onSecondary: () => { setBridgeAgent(name, 'blocked'); resolve(); },
       cancelLabel: t('bridge.ask.later'),
+      focusCancel: true,
       // Closed by another tab's answer: that answer stands.
       onCancel: () => { if (bridgeAgentVerdict(name) === 'ask') _bridgeDismissed.add(name); resolve(); },
     }));
@@ -31349,14 +31371,30 @@ async function _onBridgePairReveal(conn, frame) {
   _showBridgePairWhenFree(pair);
 }
 
-// The dialog waits behind the user's editing, another dialog or Help, and for
-// the tab to be in front (setup spec 4.3, row 3); the 120 s start when shown.
+// Setup spec 4.3, row 3; the 120 s start when the dialog is shown.
+// What holds a bridge dialog back: a label being typed (switching to the agent's
+// window commits it, so this wait is short), the one shared confirm being busy,
+// and the layers stacked above the confirm that would hide it. An open comment,
+// Help, Quick add or Settings do not: the confirm sits over them and hands focus
+// back when it closes.
 function _bridgeUserOccupied() {
-  return !!(editState || hasEditingNode() || isCommentDialogOpen()
-    || (window.isAppConfirmOpen && window.isAppConfirmOpen()) || isHelpOpen() || !_bridgeVisible());
+  return !!(editState || hasEditingNode()
+    || document.activeElement?.classList.contains('agenda-rename-input')
+    || (window.isAppConfirmOpen && window.isAppConfirmOpen())
+    || isDatePickerOpen() || isDayFilterMenuOpen() || _coachmarkVisible
+    || !_bridgeVisible());
+}
+
+// A wait is never silent: a visible tab says the dialog is coming. Not while
+// another confirm is open - its backdrop would cover the toast.
+function _toastBridgeWait(key) {
+  if (_bridgeUserOccupied() && _bridgeVisible() && !window.isAppConfirmOpen?.()) {
+    showToast(t(key), 5000, { agent: true });
+  }
 }
 
 async function _showBridgePairWhenFree(pair) {
+  _toastBridgeWait('bridge.pair.waiting');
   while (!pair.done && _bridgeUserOccupied()) await new Promise(r => setTimeout(r, 250));
   if (pair.done) return;
   pair.shown = true;
@@ -31368,6 +31406,7 @@ async function _showBridgePairWhenFree(pair) {
     body: pair.client ? t('bridge.pair.body', { client: pair.client, site }) : t('bridge.pair.bodyNoName', { site }),
     okLabel: t('bridge.pair.allow'),
     cancelLabel: t('bridge.pair.deny'),
+    focusCancel: true,
     onConfirm: () => _allowBridgePair(pair),
     onCancel: () => _endBridgePair(pair.conn, { tellServer: true }),
   });

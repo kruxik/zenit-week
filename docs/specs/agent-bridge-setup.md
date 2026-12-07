@@ -121,7 +121,7 @@ The code must reach the user even if the model does not pass on an error, and ev
 |---|---|---|
 | 1 | A visible tab of an allowed site is connected | The most recently focused visible tab shows the dialog. |
 | 2 | Only hidden tabs | No dialog. The request returns "Bring Zenit Week to the front, then ask again." |
-| 3 | The user is editing a label or comment, or another dialog or Help is open | The dialog waits behind it, like an agent call waits for an editing user today ([agent-bridge.md](agent-bridge.md) 7.2a); the 120 s start when it is shown. |
+| 3 | The user is in the middle of something | An open comment, Help, Quick add or Settings do not hold the dialog back: it opens over them, focus lands on Deny (so a stray Enter cannot allow), and closing it returns focus where the user was. It waits only while a label is being typed, on the map or in an Agenda row (switching to the agent's window commits it), while another confirm is open, or while the date picker, day-filter menu or a coachmark sits above the confirm layer; a toast then says the code is coming (the per-agent Allow question waits and toasts the same way), except over another confirm, whose backdrop would cover it. The 120 s start when it is shown. |
 | 4 | Production and dev tabs are both visible and unpaired | The focused one, as in row 1. The dialog names the site in its body ("for zenitweek.com" / "for abc.ngrok-free.app"). |
 
 ### 4.4 Key agreement and reconnecting
