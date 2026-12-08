@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [CalVer](https://calver.org/) - `vYYYY.MM.DD[.N]`.
 
+## [v2026.12.08] - 2026-12-08
+
+### Fixed
+
+- **bridge:** Pairing code shows at once over comments and Help; Deny takes focus, focus returns after
+- **hotkeys:** A week switch no longer leaves a task "hovered" away from the pointer
+- **days:** "(now)" typed in another week keeps the task on top of today's Agenda
+- **days:** "today"/"tomorrow" resolve against the real date's week, not the week in view
+- **effects:** Brave's made-up hardware numbers no longer switch the app to reduced effects
+
 ## [v2026.12.04] - 2026-12-04
 
 ### Fixed
