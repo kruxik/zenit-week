@@ -26,6 +26,8 @@ function elementStub() {
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     _listeners: listeners,
     removeEventListener: () => {},
+    // A row's click as the page fires it (the rows' own handlers take an event).
+    click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {} })); },
     classList: {
       add: (c) => classes.add(c),
       remove: (c) => classes.delete(c),
@@ -38,7 +40,8 @@ function elementStub() {
         return add;
       }
     },
-    style: {},
+    // setProperty so a custom property is readable as style['--name'].
+    style: { setProperty(k, v) { this[k] = v; } },
     title: '',
     ariaLabel: '',
     placeholder: '',
@@ -46,11 +49,17 @@ function elementStub() {
     value: '',
     textContent: '',
     innerHTML: '',
-    setAttribute: () => {},
-    getAttribute: () => null,
-    appendChild: () => {},
+    // Attributes are kept so a test can read one back (the Vision tab's aria-label).
+    setAttribute(k, v) { (this._attrs ||= {})[k] = String(v); },
+    removeAttribute(k) { if (this._attrs) delete this._attrs[k]; },
+    getAttribute(k) { return this._attrs && k in this._attrs ? this._attrs[k] : null; },
+    // Children are recorded (and kept in order) so a test can read the rows a
+    // list was built from; nothing else reads them.
+    children: [],
+    appendChild(k) { this.children.push(k); return k; },
+    append(...kids) { kids.forEach(k => this.children.push(k)); },
     // Like the DOM: the element's text becomes its new children's text.
-    replaceChildren(...kids) { this.textContent = kids.map(k => (typeof k === 'string' ? k : k?.textContent || '')).join(''); },
+    replaceChildren(...kids) { this.children = kids; this.textContent = kids.map(k => (typeof k === 'string' ? k : k?.textContent || '')).join(''); },
     removeChild: () => {},
     insertBefore: () => {},
     querySelector: () => null,
@@ -127,7 +136,7 @@ const sandbox = {
     _mediaQueries: null, // set below
   },
   BroadcastChannel: class {
-    constructor() {}
+    constructor(name) { if (name === 'zenit-week-tabs') sandbox._tabChannel = this; }
     // Recorded so a test can read what a save told peer tabs.
     postMessage(m) { (sandbox._tabPosts ||= []).push(m); }
     close() {}
@@ -406,6 +415,7 @@ onTokensReceived = async (token) => {
   _cancelRefreshRetry();   // mirrors the real one - a token ends the retry loop
 };
 forcePushAllToDrive = () => {};
+const _realInitDriveSync = initDriveSync;
 initDriveSync = () => Promise.resolve();
 scheduleDriveSync = () => {};
 todayWeekKey = () => _todayWeekKeyOverride || currentWeekKey;
@@ -420,6 +430,9 @@ _state.getNetTimeouts = function() {
 _state.getLastProbeAt = function() { return _lastProbeAt; };
 _state.setLastProbeAt = function(v) { _lastProbeAt = v; };
 _state.getPendingReload = function() { return _pendingReload; };
+// An update owed long enough that the banner may show (no quiet reload runs here).
+_state.owePendingReload = function() { _pendingReload = true; _pendingReloadSince = Date.now() - UPDATE_BANNER_DELAY_MS - 1000; _updateBannerDismissed = false; };
+_state.maybeShowUpdateBanner = function() { _maybeShowUpdateBanner(); };
 _state.resetPendingReload = function() { _pendingReload = false; _pendingReloadSince = 0; _disarmPendingReload(); };
 
 // Reveal-pan guard: the tween's target and in-flight flag are module-level.
@@ -434,8 +447,11 @@ _state.setWeekKey = function(k) { currentWeekKey = k; };
 _state.getWeekKey = function() { return currentWeekKey; };
 _state.reset     = function() { undoStack = []; redoStack = []; visionUndoStack = []; visionRedoStack = []; };
 _state.getVisionUndoStack = function() { return visionUndoStack; };
+_state.getMapDirty = function() { return _mapDirty; };
+_state.setMapDirty = function(v) { _mapDirty = v; };
 _state.getToastText = function() { return _toast.textContent; };
-_state.clearToast = function() { _toast.textContent = ''; };
+_state.getToastIsAgent = function() { return _toast.classList.contains('agent'); };
+_state.clearToast = function() { _toast.textContent = ''; _toast.classList.remove('visible'); };
 _state.getVisionRedoStack = function() { return visionRedoStack; };
 _state.getUndoStack = function() { return undoStack; };
 _state.getRedoStack = function() { return redoStack; };
@@ -454,6 +470,9 @@ _state.setLang   = function(l) {
   localStorage.setItem('zenit-week-lang', l);
 };
 _state.setAutoLayout = function(v) { autoLayout = v; };
+_state.getEditState = function() { return editState; };
+_state.getInlineInput = function() { return inlineInput; };
+_state.setVisionServing = function(v) { _visionServing = v; };
 _state.setEditState = function(v, inputVal) {
   editState = v;
   if (inputVal !== undefined) inlineInput.value = inputVal;
@@ -490,6 +509,8 @@ _state.setCurrentView = function(v) { currentView = v; };
 // tests that stage the Vision without a switch set both.
 _state.setMapKind = function(kind) { mapRecord = { kind }; currentView = kind === 'vision' ? 'vision' : (currentView === 'vision' ? 'mindmap' : currentView); };
 _state.getMapKind = function() { return mapRecord.kind; };
+_state.setWeekBehindVisionUnopened = function(v) { _weekBehindVisionUnopened = v; };
+_state.setStatsPanelOpen = function(v) { _statsPanelOpen = v; };
 _state.getRecordSwapSeq = function() { return _recordSwapSeq; };
 _state.isSwapPending = function() { return _recordSwapsInFlight > 0; };
 _state.setWindowInnerWidth = function(v) { window.innerWidth = v; };
@@ -519,6 +540,8 @@ _state.refreshDataSummary = function() { return refreshDataSummary(); };
 _state.setActiveDayFilter = function(v) { activeDayFilter = v; };
 _state.setHorizonFilter = function(v) { activeHorizonFilter = v; };
 _state.getHorizonFilter = function() { return activeHorizonFilter; };
+_state.getHorizonFilterOrder = function() { return HORIZON_FILTER_ORDER; };
+_state.getVisionWeekOnlyFields = function() { return VISION_WEEK_ONLY_FIELDS; };
 _state.setViewLevel = function(v) { currentViewLevel = v; pebblesExtraDepth = 0; };
 _state.closeViewLevels = function() { closeViewLevels(); };
 _state.getViewLevel = function() { return currentViewLevel; };
@@ -532,6 +555,9 @@ _state.getActiveDayFilter = function() { return activeDayFilter; };
 _state.setAgendaActiveTab = function(v) { agendaActiveTab = v; };
 _state.getAgendaActiveTab = function() { return agendaActiveTab; };
 _state.setTodayWeekKey   = function(k) { _todayWeekKeyOverride = k; };
+_state.getLoadWeekIDB = function() { return loadWeekIDB; };
+_state.setLoadWeekIDB = function(f) { loadWeekIDB = f; };
+_state.resetNameMemory = function() { resetNameMemory(); };
 _state.setLastKnownDate = function(day, wk) { _lastKnownDay = day; _lastKnownWeekKey = wk; };
 _state.getLastKnownDate = function() { return { day: _lastKnownDay, weekKey: _lastKnownWeekKey }; };
 _state.clearTodayWeekKeyOverride = function() { _todayWeekKeyOverride = null; };
@@ -545,6 +571,7 @@ _state.resetPlaygroundNudge = function() { _playgroundNudgeDone = false; _playgr
 _state.setPlaygroundNudgeDone = function(v) { _playgroundNudgeDone = v; };
 _state.resetTips = function() { _tipsEnabled = true; _tipsSeen = {}; _coachmarkVisible = false; };
 _state.setCoachmarkVisible = function(v) { _coachmarkVisible = v; };
+_state.setColorPickerBranch = function(v) { colorPickerBranch = v; };
 // Signed-in identity for the root node's derived name. Both '' = signed out.
 _state.setGoogleUser = function(displayName, email, photoLink) {
   googleUserName  = displayName || '';
@@ -564,6 +591,10 @@ _state.resetSyncState = function() {
   lastSeenRemoteColorsHash = null;
   visionSyncedHash = null;
   lastSeenRemoteVisionHash = null;
+  visionHistorySyncedHash = null;
+  visionHistoryPulled = false;
+  lastSeenRemoteVisionHistoryHash = null;
+  forgetVisionHistory();
   _changesPageToken = null;
   _undoRedoForcePush = new Set();
   _remoteOriginIds.clear();
@@ -618,6 +649,21 @@ _state.setUndoRedoForcePush = function(v) {
 _state.getAccessToken = () => googleAccessToken;
 _state.setAccessToken = (t) => { googleAccessToken = t; };
 _state.takeSnapshot = function() { return takeSnapshot(); };
+_state.realInitDriveSync = function(...a) { return _realInitDriveSync(...a); };
+_state.forgetDriveAccountCaches = function() { _forgetDriveAccountCaches(); };
+_state.setLastSeenRemoteVisionHistoryHash = function(v) { lastSeenRemoteVisionHistoryHash = v; };
+// Resolves when every save and merge queued on the history record's own lock has
+// landed, the saves a decision queues after it included: a test waits on the
+// real thing instead of a timer.
+_state.settleVisionHistory = async function() {
+  for (let i = 0; i < 50; i++) {
+    await Promise.resolve();
+    const tail = _weekLocks.get(VISION_HISTORY_KEY);
+    if (!tail) return;
+    await tail;
+  }
+};
+_state.startVisionHistoryWhenIdle = function() { return startVisionHistoryWhenIdle(); };
 _state.handleResetTokenMismatch = function(tok) { return _handleResetTokenMismatch(tok); };
 _state.getDriveFileMissKeys = function() { return [..._driveFileMissSince.keys()]; };
 _state.useRealIDB = function(v) {
@@ -630,6 +676,19 @@ _state.getScheduleSyncedHash = function() { return scheduleSyncedHash; };
 _state.getVisionSyncedHash = function() { return visionSyncedHash; };
 _state.setVisionSyncedHash = function(v) { visionSyncedHash = v; };
 _state.getLastSeenRemoteVisionHash = function() { return lastSeenRemoteVisionHash; };
+_state.getReviewBarOn = function() { return _reviewBarOn; };
+_state.getReviewStepId = function() { return _reviewStepId; };
+_state.getReviewCommitAnswer = function() { return _reviewCommitAnswer; };
+_state.setReviewEditId = function(v) { _reviewEditId = v; };
+_state.getFocusedBranchId = function() { return focusedBranchId; };
+_state.getVisionHistoryPulled = function() { return visionHistoryPulled; };
+_state.setVisionHistoryPulled = function(v) { visionHistoryPulled = v; };
+_state.getVisionHistorySyncedHash = function() { return visionHistorySyncedHash; };
+_state.setVisionHistorySyncedHash = function(v) { visionHistorySyncedHash = v; };
+_state.getLastSeenRemoteVisionHistoryHash = function() { return lastSeenRemoteVisionHistoryHash; };
+_state.getVisionHistory = function() { return visionHistory; };
+_state.setVisionHistory = function(v) { visionHistory = v; };
+_state.getVisionHistorySyncTimer = function() { return visionHistorySyncDebounceTimer; };
 _state.getDataRecords = function() { return DATA_RECORDS; };
 _state.getVisionSyncTimer = function() { return visionSyncDebounceTimer; };
 _state.clearVisionSyncTimer = function() {
@@ -796,10 +855,52 @@ export const {
   validateAndRepairVision,
   loadVision,
   saveVision,
+  effectiveVisionLink,
+  resolveVisionLink,
+  visionLookup,
+  refreshVisionLookup,
+  _setVisionLookup,
+  rememberedVisionLink,
+  buildNameMemory,
+  refreshNameMemoryWeek,
+  refreshNameMemoryWeekFromIDB,
   mergeRemoteVision,
   onPeerVisionSaved,
   syncVisionToDrive,
   syncVisionFromDrive,
+  // Vision history record
+  emptyVisionHistory,
+  validateAndRepairVisionHistory,
+  mergeVisionHistory,
+  visionHistoryContentHash,
+  visionHistoryReady,
+  loadVisionHistory,
+  saveVisionHistory,
+  forgetVisionHistory,
+  clearVisionHistory,
+  flushAllPendingSyncToDrive,
+  mergeRemoteVisionHistory,
+  onPeerVisionHistorySaved,
+  visionReviewOrder,
+  visionReviewPending,
+  takeVisionSnapshot,
+  startVisionReview,
+  recordReviewDecision,
+  pauseVisionReview,
+  finishVisionReview,
+  visionReviewCounts,
+  discardVisionReview,
+  visionReviewMenuState,
+  visionDotReason,
+  visionReviewState,
+  visionReviewReason,
+  syncCenterReviewDot,
+  centerReviewDotRadius,
+  readVisionOpened,
+  refreshVisionDot,
+  showNextStepNudge,
+  syncVisionHistoryToDrive,
+  syncVisionHistoryFromDrive,
   importCarriesRecord,
   isVisionInView,
   isWeekInMemory,
@@ -822,8 +923,36 @@ export const {
   expandInView,
   mindmapNodeBounds,
   applyHorizon,
+  applyExtendHorizon,
+  extendHorizon,
+  isHorizonDue,
+  canExtendHorizon,
+  isGoalHorizon,
+  canBeAchieved,
+  horizonFilterKey,
   horizonFilterMatchSet,
   visionHorizonIcon,
+  visionDueIcon,
+  weekAnchorIcon,
+  addIntentionToWeek,
+  computeVisionShare,
+  renderStatsPanel,
+  // Vision serving
+  computeVisionServing,
+  visionServing,
+  refreshVisionServing,
+  clearVisionServing,
+  scanWeekVisionLinks,
+  servingLineText,
+  visionStarvingIcon,
+  weekKeyForDate,
+  isStatsLeaf,
+  setVisionLink,
+  visionHasIntention,
+  visionPickerRows,
+  filterVisionPickerRows,
+  openVisionLinkPicker,
+  isVisionLinkPickerOpen,
   effectiveHorizon,
   // Delete semantics
   weekKeyForDayString,
@@ -874,8 +1003,11 @@ export const {
   saveBridgeRecord,
   forgetBridge,
   projectWeek,
+  projectTask,
+  projectIntention,
   commentHasUnsafeLink,
   bridgeNotifyWeekSaved,
+  bridgeNotifyVisionHistorySaved,
   // Shared action bodies (agent bridge phase a)
   createTask,
   insertChildTask,
@@ -934,6 +1066,10 @@ export const {
   stepPebbles,
   cycleViewLevel,
   getNodeSize,
+  makeNodeGroup,
+  ensureVisionServing,
+  settleVisionServing,
+  servingLineFor,
   updateCounter,
   addBranch,
   deleteBranch,
@@ -976,6 +1112,7 @@ export const {
   applyRemoteMerge,
   // Drag & drop
   handleNodeDrop,
+  rebindNode,
   // Transfers
   transferUnfinished,
   moveNodeToWeek,
@@ -1074,7 +1211,7 @@ export const {
   hexToHsv,
   hsvToHex,
   // View switching
-  switchView, viewTabTarget, setViewTabPress,
+  switchView, setLanguage, viewTabTarget, setViewTabPress,
   // Edge drawing
   taperedPathD,
   // Zoom
@@ -1116,6 +1253,10 @@ export const {
   exchangeToken,
   purgeLegacyRefreshToken,
   signOut,
+  signOutAndClear,
+  devResetApp,
+  importAllData,
+  exportAllData,
   shouldRefitForExtentChange,
   mindmapContentExtent,
   fitMindmapView,

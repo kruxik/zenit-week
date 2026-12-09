@@ -19,6 +19,7 @@ schedule = {
       comments,        // optional - the leaf's comment, copied onto every occurrence
       reusable,        // optional, true only - copied onto every occurrence
       inbox,           // optional, true only - the occurrence lands back in the branch's Inbox tray
+      vision,          // optional, absent when unset - the task's effective vision link at send time (a node id or 'none'); an occurrence carries it as an own value unless its host already gives it
       anchor,          // 'YYYY-MM-DD' - the first occurrence
       repeat,          // { every: N, unit: 'day'|'week'|'month'|'year' } | null
       end,             // { type: 'never' } | { type: 'count', n } | { type: 'until', date }

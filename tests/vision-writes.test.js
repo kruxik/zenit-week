@@ -154,28 +154,31 @@ describe('horizon', () => {
     expect(setHorizon('k1', 'someday')).toBe(true);
     expect(node('k1').horizon).toBe('someday');
     expect(node('k1')._ts).toBeGreaterThan(ts);
-    expect(setHorizon('k1', 'year')).toBe(true);
+    expect(setHorizon('k1', '3m')).toBe(true);
     expect(setHorizon('k1', null)).toBe(true);
     expect(node('k1')).not.toHaveProperty('horizon');
     expect(_state.getVisionUndoStack()).toHaveLength(3);
   });
 
   it('setting the current value is a no-op', () => {
-    setHorizon('k1', 'years');
-    expect(setHorizon('k1', 'years')).toBe(false);
+    setHorizon('k1', 'someday');
+    expect(setHorizon('k1', 'someday')).toBe(false);
     expect(_state.getVisionUndoStack()).toHaveLength(1);
   });
 
   it('is independent of Let go and inherited by nothing', () => {
-    setHorizon('p', 'years');
+    setHorizon('p', 'someday');
     setStatus('p', 'dropped');
-    expect(node('p').horizon).toBe('years');
+    expect(node('p').horizon).toBe('someday');
     expect(node('k1').horizon).toBeUndefined();
   });
 
   it('is refused on a week', async () => {
     await switchView('mindmap');
-    expect(setHorizon('work', 'year')).toBe(false);
+    // An activity and a value the Vision would accept, so only the week guard refuses.
+    _state.get().nodes.push({ id: 'wa', type: 'activity', branch: 'work', parent: 'work', label: 'wa', children: [], _ts: 1 });
+    expect(setHorizon('wa', '3m')).toBe(false);
+    expect(node('wa')).not.toHaveProperty('horizon');
   });
 });
 
@@ -184,7 +187,7 @@ describe('context menu on the Vision', () => {
     const ids = ['ctx-done', 'ctx-undone', 'ctx-dropped', 'ctx-unplanned', 'ctx-reusable', 'ctx-reschedule',
       'ctx-reset', 'ctx-transfer-unfinished', 'ctx-transfer-reusable', 'ctx-clear-week', 'ctx-set-baseline',
       'ctx-clear-day-filter', 'ctx-prio-normal', 'ctx-prio-high', 'ctx-prio-critical',
-      'ctx-horizon-year', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-horizon-none',
+      'ctx-horizon-3m', 'ctx-horizon-12m', 'ctx-horizon-someday', 'ctx-horizon-none',
       'ctx-rename', 'ctx-comment', 'ctx-add-child', 'ctx-change-color', 'ctx-delete'];
     return ids.filter(id => _state.getElement(id).style.display !== 'none');
   };
@@ -193,7 +196,7 @@ describe('context menu on the Vision', () => {
     showContextMenu(10, 10, 'k1');
     const s = shown();
     expect(s).toEqual(expect.arrayContaining(['ctx-dropped', 'ctx-prio-high', 'ctx-prio-critical',
-      'ctx-horizon-year', 'ctx-horizon-years', 'ctx-horizon-someday', 'ctx-rename', 'ctx-comment', 'ctx-delete']));
+      'ctx-horizon-3m', 'ctx-horizon-12m', 'ctx-horizon-someday', 'ctx-rename', 'ctx-comment', 'ctx-delete']));
     for (const week of ['ctx-done', 'ctx-unplanned', 'ctx-reusable', 'ctx-reschedule', 'ctx-reset',
       'ctx-transfer-unfinished', 'ctx-clear-week', 'ctx-set-baseline', 'ctx-undone', 'ctx-prio-normal', 'ctx-horizon-none']) {
       expect(s).not.toContain(week);

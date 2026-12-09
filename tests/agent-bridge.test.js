@@ -9,6 +9,8 @@ import {
   bridgeSocketUrl, bridgeAddCmd, loadBridgeRecord, saveBridgeRecord, projectWeek, commentHasUnsafeLink, bridgeNotifyWeekSaved,
   withWeekLock, undo, redo, setActivityDays, offsetWeek, BRANCH_COLORS,
   mergeWeekData, applyRemoteMerge, weekContentHash, reloadAppFresh,
+  emptyVisionHistory, loadVisionHistory, forgetVisionHistory, startVisionReview, pauseVisionReview,
+  saveVisionHistory, bridgeNotifyVisionHistorySaved, visionReviewState,
 } from './setup.js';
 
 // The Vision's first-open tip is the coachmarks' to test; here it would only
@@ -1163,8 +1165,10 @@ describe('vision', () => {
     const v = await call('read_vision', {});
     expect(_state.getMapKind()).toBe('week');
     expect(v.branches[0].intentions[0]).toEqual({
-      id: 'nv1', label: 'Live by the sea', priority: 'normal', horizon: null,
+      id: 'nv1', label: 'Live by the sea', priority: 'normal', horizon: null, horizonAt: null, due: false,
       letGo: false, letGoAt: null, achieved: false, achievedAt: null, comments: '', children: [],
+      // The serving is settled before a read (vision-link spec 6, row 4).
+      served: { done4w: 0, rollup4w: 0, lastServedWeek: null, starving: false },
     });
   });
 
@@ -1210,12 +1214,12 @@ describe('vision', () => {
     await expect(codeOf(call('move_task', { id: 'nv1', branch: 'nvb1' }))).resolves.toBe('not_in_view');
     await call('open_vision', {});
     const area = await call('add_branch', { label: 'Health' });
-    await call('set_horizon', { id: 'nv1', horizon: 'years' });
+    await call('set_horizon', { id: 'nv1', horizon: 'someday' });
     const kid = await call('add_task', { branch: 'nvb1', parent: 'nv1', label: 'Boat licence' });
     await call('set_status', { id: 'nv1', status: 'dropped' });
     const depth = visionUndo();
     const r = await call('move_task', { id: 'nv1', branch: area.id });
-    expect(r).toMatchObject({ id: 'nv1', parent: area.id, branch: area.id, horizon: 'years', letGo: true });
+    expect(r).toMatchObject({ id: 'nv1', parent: area.id, branch: area.id, horizon: 'someday', letGo: true });
     expect(node(kid.id).branch).toBe(area.id);
     expect(visionUndo()).toBe(depth + 1);
     expect(_state.getUndoStack()).toHaveLength(0);
@@ -1280,7 +1284,7 @@ describe('vision', () => {
 
   test('set_status achieved: a goal with a horizon is achieved, shown in zenit://vision; undone takes it back', async () => {
     await call('open_vision', {});
-    await call('set_horizon', { id: 'nv1', horizon: 'year' });
+    await call('set_horizon', { id: 'nv1', horizon: '12m' });
     const depth = visionUndo();
     const r = await call('set_status', { id: 'nv1', status: 'achieved' });
     expect(r).toMatchObject({ id: 'nv1', achieved: true, letGo: false });
@@ -1332,9 +1336,31 @@ describe('vision', () => {
     expect(visionUndo()).toBe(0);
   });
 
+  test('set_horizon takes 3m, 12m, someday, none; year and the retired years are bad_args; read_vision shows horizonAt and due', async () => {
+    await call('open_vision', {});
+    const err = await call('set_horizon', { id: 'nv1', horizon: 'year' }).catch(e => e);
+    expect(err.code).toBe('bad_args');
+    expect(err.message).toMatch(/3m/);
+    expect(err.message).toMatch(/12m/);
+    const gone = await call('set_horizon', { id: 'nv1', horizon: 'years' }).catch(e => e);
+    expect(gone.code).toBe('bad_args');
+    expect(gone.message).not.toMatch(/years/);
+    const r = await call('set_horizon', { id: 'nv1', horizon: '3m' });
+    expect(r.horizon).toBe('3m');
+    expect(typeof r.horizonAt).toBe('string');
+    expect(r.due).toBe(false);
+    node('nv1').horizonAt = new Date(Date.now() - 100 * 86400000).toISOString();
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: '3m', due: true });
+    node('nv1').horizon = 'year';
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: 'year', due: false });
+    node('nv1').horizon = 'decade';
+    expect((await call('read_vision', {})).branches[0].intentions[0]).toMatchObject({ horizon: null, horizonAt: null, due: false });
+    await expect(codeOf(call('set_horizon', { id: 'nv1', horizon: 'none' }))).resolves.not.toBe('bad_args');
+  });
+
   test('set_horizon on a week node is wrong_type', async () => {
     const id = addActivity('Gym');
-    await expect(codeOf(call('set_horizon', { id, horizon: 'year' }))).resolves.toBe('wrong_type');
+    await expect(codeOf(call('set_horizon', { id, horizon: '12m' }))).resolves.toBe('wrong_type');
   });
 
   test('week reads of the week in view say not_in_view on the Vision', async () => {
@@ -1409,6 +1435,343 @@ describe('vision', () => {
     await expect(codeOf(call('show_task', { id: 'nope' }))).resolves.toBe('not_found');
     await expect(codeOf(call('show_task', { id: 'nv1', week: WK }))).resolves.toBe('not_found');
     await expect(codeOf(call('show_task', {}))).resolves.toBe('bad_args');
+  });
+
+  // ── Vision link, agent surface (docs/specs/vision-link.md section 6) ──
+  describe('vision link', () => {
+    const vnode = (id, parent, extra = {}) => ({ id, type: 'activity', branch: 'nvb1', parent, label: id, children: [], _ts: 1, ...extra });
+    const VISION = () => ({
+      nodes: [
+        vb('nvb1', ['nv1', 'nv2']),
+        vnode('nv1', 'nvb1', { children: ['nv1a'], label: 'Live by the sea' }),
+        vnode('nv1a', 'nv1', { label: 'Buy a boat' }),
+        vnode('nv2', 'nvb1', { label: 'Read more' }),
+      ],
+      tombstones: [], crdtVersion: 1,
+    });
+    const wkey = n => offsetWeek(sandbox.weekKeyForDate(new Date()), -n);
+    const weekRec = tasks => ({
+      nodes: [
+        { id: 'wb', type: 'branch', branch: 'wb', label: 'Work', children: tasks.filter(t => !t.parent).map(t => t.id), side: 'left', _ts: 0 },
+        ...tasks.map(t => ({ type: 'activity', branch: 'wb', parent: 'wb', children: [], done: false, _ts: 1, ...t })),
+      ],
+      tombstones: [], crdtVersion: 1,
+    });
+    const doneAt = (n, hh = '10') => {
+      const d = new Date(); d.setDate(d.getDate() - 7 * n); d.setUTCHours(+hh, 0, 0, 0);
+      return d.toISOString();
+    };
+    beforeEach(async () => {
+      await sandbox.saveValueIDB('vision', VISION());
+      sandbox._setVisionLookup(null);
+      sandbox.clearVisionServing();
+    });
+    // An agent toast stays visible for 3 s and holds back the update toast of a
+    // later test.
+    afterEach(() => _state.clearToast());
+
+    test('projectTask: null, an anchor, an inherited link, none, dangling and an unloaded lookup', () => {
+      const lookup = new Map(VISION().nodes.map(n => [n.id, n]));
+      const nodes = [
+        { id: 'wb', type: 'branch', children: ['a', 'b', 'c', 'd'] },
+        { id: 'a', type: 'activity', parent: 'wb', label: 'A', vision: 'nv1', children: ['a1'] },
+        { id: 'a1', type: 'activity', parent: 'a', label: 'A1', children: [] },
+        { id: 'b', type: 'activity', parent: 'wb', label: 'B', vision: 'none', children: ['b1'] },
+        { id: 'b1', type: 'activity', parent: 'b', label: 'B1', children: [] },
+        { id: 'c', type: 'activity', parent: 'wb', label: 'C', vision: 'gone', children: [] },
+        { id: 'd', type: 'activity', parent: 'wb', label: 'D', children: [] },
+      ];
+      const byId = new Map(nodes.map(n => [n.id, n]));
+      const p = (id, l = lookup) => sandbox.projectTask(byId.get(id), byId, l);
+      expect(p('a').vision).toEqual({ id: 'nv1', label: 'Live by the sea', inherited: false });
+      expect(p('a').children[0].vision).toEqual({ id: 'nv1', label: 'Live by the sea', inherited: true });
+      expect(p('b').vision).toEqual({ none: true, inherited: false });
+      expect(p('b').children[0].vision).toEqual({ none: true, inherited: true });
+      expect(p('c').vision).toBeNull();
+      expect(p('d').vision).toBeNull();
+      expect(p('a', null).vision).toBeNull();
+    });
+
+    test('a week read carries the link, for the week in view and for a stored week', async () => {
+      const id = addActivity('Sail', { vision: 'nv1' });
+      sandbox._setVisionLookup(VISION());
+      const inView = await call('read_week', {});
+      expect(inView.branches.flatMap(b => b.tasks).find(t => t.id === id).vision).toMatchObject({ id: 'nv1', inherited: false });
+      await sandbox.saveWeekIDB('2026-30', weekRec([{ id: 'x', label: 'X', vision: 'nv2' }]));
+      const stored = await call('read_week', { week: '2026-30' });
+      expect(stored.branches[0].tasks[0].vision).toEqual({ id: 'nv2', label: 'Read more', inherited: false });
+    });
+
+    test('add_task with vision links the new task, in one undo step', async () => {
+      const t = await call('add_task', { branch: branchId(), label: 'Row', vision: 'nv1' });
+      expect(t.vision).toMatchObject({ id: 'nv1', inherited: false });
+      expect(findNode(t.id).vision).toBe('nv1');
+      expect(undoDepth()).toBe(1);
+      await undo();
+      expect(findNode(t.id)).toBeFalsy();
+      const n = await call('add_task', { branch: branchId(), label: 'Admin', vision: 'none' });
+      expect(n.vision).toEqual({ none: true, inherited: false });
+    });
+
+    test('add_task vision: an id that is not an intention, a week id and a branch id answer bad_args; so does the Vision in view', async () => {
+      const own = addActivity('Mine');
+      for (const v of ['nvb1', own, 'nope', 5, null]) {
+        await expect(codeOf(call('add_task', { branch: branchId(), label: 'X', vision: v })), String(v)).resolves.toBe('bad_args');
+      }
+      expect(undoDepth()).toBe(0);
+      await call('open_vision', {});
+      await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'X', vision: 'nv1' }))).resolves.toBe('bad_args');
+      await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'X', vision: 'none' }))).resolves.toBe('bad_args');
+    });
+
+    test('a link write while the vision lookup cannot load answers the retryable not_ready, never a false bad_args', async () => {
+      sandbox._setVisionLookup(null);
+      const real = sandbox.refreshVisionLookup;
+      sandbox.refreshVisionLookup = async () => null;
+      try {
+        const err = await call('add_task', { branch: branchId(), label: 'X', vision: 'nv1' }).catch(e => e);
+        expect(err.code).toBe('not_ready');
+        expect(undoDepth()).toBe(0);
+      } finally { sandbox.refreshVisionLookup = real; }
+      sandbox._setVisionLookup(VISION());
+      expect((await call('add_task', { branch: branchId(), label: 'X', vision: 'nv1' })).vision).toMatchObject({ id: 'nv1' });
+    });
+
+    test('add_task: an explicit vision wins over a remembered name; without it the memory still applies', async () => {
+      await sandbox.saveWeekIDB('2026-44', weekRec([{ id: 'm', label: 'Read daily', vision: 'none' }, { id: 'm2', label: 'Sail often', vision: 'nv1' }]));
+      sandbox._setVisionLookup(VISION());
+      await sandbox.buildNameMemory();
+      const explicit = await call('add_task', { branch: branchId(), label: 'Read daily', vision: 'nv2' });
+      expect(findNode(explicit.id).vision).toBe('nv2');
+      const remembered = await call('add_task', { branch: branchId(), label: 'Sail often' });
+      expect(findNode(remembered.id).vision).toBe('nv1');
+    });
+
+    test('add_task loads the vision lookup when it has not arrived', async () => {
+      expect(sandbox.visionLookup()).toBeNull();
+      const t = await call('add_task', { branch: branchId(), label: 'Row', vision: 'nv2' });
+      expect(findNode(t.id).vision).toBe('nv2');
+    });
+
+    test('set_vision_link links, marks none and clears, each one undo step with an agent toast', async () => {
+      const id = addActivity('Row');
+      _state.clearToast();
+      const linked = await call('set_vision_link', { id, vision: 'nv1' });
+      expect(linked.vision).toMatchObject({ id: 'nv1', inherited: false });
+      expect(findNode(id).vision).toBe('nv1');
+      expect(undoDepth()).toBe(1);
+      expect(_state.getToastText()).toContain('Row');
+      expect(_state.getToastText()).toContain('linked to Live by the sea');
+      expect(_state.getToastIsAgent()).toBe(true);
+      await call('set_vision_link', { id, vision: 'none' });
+      expect(findNode(id).vision).toBe('none');
+      expect(undoDepth()).toBe(2);
+      expect(_state.getToastText()).toContain('operations, no link');
+      const cleared = await call('set_vision_link', { id, vision: null });
+      expect(cleared.vision).toBeNull();
+      expect(_state.getToastText()).toContain('link cleared');
+      expect(findNode(id).vision).toBeUndefined();
+      await call('set_vision_link', { id, vision: 'nv2' });
+      await call('set_vision_link', { id, vision: 'clear' });
+      expect(findNode(id).vision).toBeUndefined();
+      await undo();
+      expect(findNode(id).vision).toBe('nv2');
+    });
+
+    test('set_vision_link: the same value is a no-op, no snapshot, no toast', async () => {
+      const id = addActivity('Row', { vision: 'nv1' });
+      sandbox._setVisionLookup(VISION());
+      _state.clearToast();
+      await call('set_vision_link', { id, vision: 'nv1' });
+      await call('set_vision_link', { id: addActivity('Plain'), vision: null });
+      expect(undoDepth()).toBe(0);
+      expect(_state.getToastText()).toBe('');
+    });
+
+    test('set_vision_link: a sub-task takes its own value over the inherited one', async () => {
+      const parent = addActivity('Parent', { vision: 'nv1' });
+      const kid = addActivity('Kid', {}, parent);
+      sandbox._setVisionLookup(VISION());
+      expect((await call('set_vision_link', { id: kid, vision: 'nv1' })).vision).toMatchObject({ inherited: false });
+      expect(findNode(kid).vision).toBe('nv1');
+    });
+
+    test('set_vision_link refuses a branch, a day leaf, a tick leaf and a counter with wrong_type', async () => {
+      const run = addActivity('Run');
+      setActivityDays(run, new Set([1]));
+      setActivityDays(addActivity('Gym'), new Set([2, 3]));
+      const leaf = _state.get().nodes.find(n => n.dayChild);
+      const pushups = await call('add_task', { branch: branchId(), label: 'Pushups 3x' });
+      const tick = _state.get().nodes.find(n => n.tickChild);
+      const parent = addActivity('Old');
+      const counter = genId();
+      _state.get().nodes.push({ id: counter, type: 'counter', branch: branchId(), parent, label: '', children: [], val: 0, max: 3, _ts: 1 });
+      findNode(parent).children.push(counter);
+      rebuildNodeMap();
+      expect(pushups.id).toBeTruthy();
+      for (const id of [branchId(), leaf.id, tick.id, counter]) {
+        await expect(codeOf(call('set_vision_link', { id, vision: 'nv1' })), id).resolves.toBe('wrong_type');
+      }
+      expect(undoDepth()).toBe(1);
+    });
+
+    test('set_vision_link answers bad_args for a non-intention or a missing value, not_found for an unknown id', async () => {
+      const id = addActivity('Row');
+      for (const vision of ['nvb1', id, 'nope', 7]) {
+        await expect(codeOf(call('set_vision_link', { id, vision })), String(vision)).resolves.toBe('bad_args');
+      }
+      await expect(codeOf(call('set_vision_link', { id }))).resolves.toBe('bad_args');
+      await expect(codeOf(call('set_vision_link', { id: 'nope', vision: 'none' }))).resolves.toBe('not_found');
+      expect(undoDepth()).toBe(0);
+    });
+
+    test('set_vision_link: a vision id answers not_in_view from a week; on the Vision it is wrong_type', async () => {
+      await expect(codeOf(call('set_vision_link', { id: 'nv1', vision: 'none' }))).resolves.toBe('not_in_view');
+      await call('open_vision', {});
+      await expect(codeOf(call('set_vision_link', { id: 'nv1', vision: 'none' }))).resolves.toBe('wrong_type');
+      await expect(codeOf(call('set_vision_link', { id: 'nvb1', vision: 'none' }))).resolves.toBe('wrong_type');
+      expect(visionUndo()).toBe(0);
+    });
+
+    test('a week id from the Vision answers not_in_view for set_vision_link too', async () => {
+      const id = addActivity('Row');
+      await sandbox.saveWeekIDB(WK, structuredClone(_state.get()));
+      await call('open_vision', {});
+      await expect(codeOf(call('set_vision_link', { id, vision: 'nv1' }))).resolves.toBe('not_in_view');
+    });
+
+    test('projectIntention: served from the cache, null while none is computed', async () => {
+      const vis = new Map(VISION().nodes.map(n => [n.id, n]));
+      const cold = sandbox.projectIntention(vis.get('nv1'), vis);
+      expect(cold.served).toBeNull();
+      await sandbox.saveWeekIDB(wkey(0), weekRec([
+        { id: 't1', label: 'Row', vision: 'nv1a', done: true, doneAt: doneAt(0) },
+        { id: 't2', label: 'Read', vision: 'nv2', done: true, doneAt: doneAt(0, '11') },
+      ]));
+      const v = await call('read_vision', {});
+      const byId = {};
+      const walk = i => { byId[i.id] = i; i.children.forEach(walk); };
+      v.branches[0].intentions.forEach(walk);
+      expect(byId.nv1a.served).toEqual({ done4w: 1, rollup4w: 1, lastServedWeek: wkey(0), starving: false });
+      expect(byId.nv1.served).toEqual({ done4w: 0, rollup4w: 1, lastServedWeek: wkey(0), starving: false });
+      expect(byId.nv2.served.done4w).toBe(1);
+    });
+
+    test('read_vision and open_vision settle the serving first, so the first read is not empty-handed', async () => {
+      await sandbox.saveWeekIDB(wkey(0), weekRec([{ id: 't1', label: 'Row', vision: 'nv2', done: true, doneAt: doneAt(0) }]));
+      expect(sandbox.visionServing()).toBeNull();
+      expect((await call('read_vision', {})).branches[0].intentions[1].served).toMatchObject({ done4w: 1 });
+      sandbox.clearVisionServing();
+      expect((await call('open_vision', {})).branches[0].intentions[1].served).toMatchObject({ done4w: 1 });
+    });
+
+    test('a critical intention that received nothing reads starving', async () => {
+      await sandbox.saveValueIDB('vision', { ...VISION(), nodes: VISION().nodes.map(n => (n.id === 'nv1' ? { ...n, priority: 'critical' } : n)) });
+      await sandbox.saveWeekIDB(wkey(0), weekRec([{ id: 't1', label: 'Read', vision: 'nv2', done: true, doneAt: doneAt(0) }]));
+      const v = await call('read_vision', {});
+      expect(v.branches[0].intentions[0].served.starving).toBe(true);
+      expect(v.branches[0].intentions[1].served.starving).toBe(false);
+    });
+
+    test('vision_activity: done leaves per intention and ancestor, newest first, as { week, label, doneAt, taskId }', async () => {
+      await sandbox.saveWeekIDB(wkey(0), weekRec([
+        { id: 't1', label: 'Row on Sunday', vision: 'nv1a', done: true, doneAt: doneAt(0, '08') },
+        { id: 't2', label: 'Open task', vision: 'nv1a' },
+        { id: 't3', label: 'Unlinked', done: true, doneAt: doneAt(0) },
+        { id: 't4', label: 'Ops', vision: 'none', done: true, doneAt: doneAt(0) },
+      ]));
+      await sandbox.saveWeekIDB(wkey(2), weekRec([{ id: 't5', label: 'Read a chapter', vision: 'nv2', done: true, doneAt: doneAt(2) }, { id: 't6', label: 'Sail', vision: 'nv1', done: true, doneAt: doneAt(2, '12') }]));
+      const r = await call('vision_activity', {});
+      expect(r).toMatchObject({ weeks: 4, from: wkey(3), to: wkey(0) });
+      const by = Object.fromEntries(r.intentions.map(i => [i.id, i]));
+      expect(by.nv1a.done).toEqual([{ week: wkey(0), label: 'Row on Sunday', doneAt: doneAt(0, '08'), taskId: 't1' }]);
+      // The parent intention receives its own and its descendants', newest first.
+      expect(by.nv1.done.map(d => d.taskId)).toEqual(['t1', 't6']);
+      expect(by.nv2.done.map(d => d.taskId)).toEqual(['t5']);
+      expect(r.intentions.map(i => i.id).sort()).toEqual(['nv1', 'nv1a', 'nv2']);
+    });
+
+    test('vision_activity sorts by week first: a done leaf with no doneAt in the newest week leads', async () => {
+      await sandbox.saveWeekIDB(wkey(0), weekRec([{ id: 'n1', label: 'No stamp', vision: 'nv1', done: true }]));
+      await sandbox.saveWeekIDB(wkey(2), weekRec([{ id: 'o1', label: 'Older', vision: 'nv1', done: true, doneAt: doneAt(2) }]));
+      const r = await call('vision_activity', { id: 'nv1' });
+      expect(r.intentions[0].done.map(d => d.taskId)).toEqual(['n1', 'o1']);
+    });
+
+    test('vision_activity with an id returns that intention only, empty when it received nothing', async () => {
+      await sandbox.saveWeekIDB(wkey(1), weekRec([{ id: 't1', label: 'Row', vision: 'nv1a', done: true, doneAt: doneAt(1) }]));
+      const one = await call('vision_activity', { id: 'nv1' });
+      expect(one.intentions).toHaveLength(1);
+      expect(one.intentions[0]).toMatchObject({ id: 'nv1', label: 'Live by the sea' });
+      expect(one.intentions[0].done.map(d => d.taskId)).toEqual(['t1']);
+      const none = await call('vision_activity', { id: 'nv2' });
+      expect(none.intentions).toEqual([{ id: 'nv2', label: 'Read more', done: [] }]);
+    });
+
+    test('vision_activity: weeks default 4, up to 26; out of range is bad_args; an unknown id not_found', async () => {
+      // The weeks seeded here are counted back from today, and a week that is the
+      // one in view is read from memory, not from IndexedDB. Park the view on next
+      // week, which the window never reaches, so no calendar week makes the fixed
+      // week of the shared setup coincide with a seeded one.
+      _state.setWeekKey(wkey(-1));
+      await sandbox.saveWeekIDB(wkey(4), weekRec([{ id: 't1', label: 'Old', vision: 'nv2', done: true, doneAt: doneAt(4) }]));
+      await sandbox.saveWeekIDB(wkey(20), weekRec([{ id: 't2', label: 'Older', vision: 'nv2', done: true, doneAt: doneAt(20) }]));
+      expect((await call('vision_activity', {})).intentions).toEqual([]);
+      expect((await call('vision_activity', { weeks: 5 })).intentions[0].done.map(d => d.taskId)).toEqual(['t1']);
+      const wide = await call('vision_activity', { weeks: 26, id: 'nv2' });
+      expect(wide.intentions[0].done.map(d => d.taskId)).toEqual(['t1', 't2']);
+      for (const weeks of [0, 27, 1.5, '4', -1]) {
+        await expect(codeOf(call('vision_activity', { weeks })), String(weeks)).resolves.toBe('bad_args');
+      }
+      await expect(codeOf(call('vision_activity', { id: 'nope' }))).resolves.toBe('not_found');
+      await expect(codeOf(call('vision_activity', { id: 'nvb1' }))).resolves.toBe('wrong_type');
+      await expect(codeOf(call('vision_activity', { extra: 1 }))).resolves.toBe('bad_args');
+    });
+
+    test('vision_activity reports a tick as its task and reads the week in view from memory, opening nothing', async () => {
+      // The week in view is today's week (so it never leaves the window) and unsaved here.
+      const WK = wkey(0);
+      _state.setWeekKey(WK);
+      const parent = addActivity('Pushups 3x', { vision: 'nv2' });
+      addActivity('1', { tickChild: true, tickIndex: 1, done: true, doneAt: doneAt(0, '09') }, parent);
+      addActivity('2', { tickChild: true, tickIndex: 2, done: true, doneAt: doneAt(0, '10') }, parent);
+      const r = await call('vision_activity', { id: 'nv2', weeks: 6 });
+      expect(r.intentions[0].done).toEqual([
+        { week: WK, label: 'Pushups 3x', doneAt: doneAt(0, '10'), taskId: parent },
+        { week: WK, label: 'Pushups 3x', doneAt: doneAt(0, '09'), taskId: parent },
+      ]);
+      expect(_state.getWeekKey()).toBe(WK);
+      expect(_state.getMapKind()).toBe('week');
+      expect(undoDepth()).toBe(0);
+    });
+
+    test('vision_activity reports a done legacy counter as its task, not its own id', async () => {
+      _state.setWeekKey(wkey(0));
+      const parent = addActivity('Read 5 pages', { vision: 'nv2' });
+      addActivity('', { type: 'counter', val: 5, max: 5, done: true, doneAt: doneAt(0, '09') }, parent);
+      const r = await call('vision_activity', { id: 'nv2' });
+      expect(r.intentions[0].done).toEqual([{ week: wkey(0), label: 'Read 5 pages', doneAt: doneAt(0, '09'), taskId: parent }]);
+    });
+
+    test('vision_activity: a non-string id is bad_args; a week that fails to read counts as empty', async () => {
+      await expect(codeOf(call('vision_activity', { id: 5 }))).resolves.toBe('bad_args');
+      await sandbox.saveWeekIDB(wkey(1), weekRec([{ id: 't1', label: 'Row', vision: 'nv2', done: true, doneAt: doneAt(1) }]));
+      await sandbox.saveWeekIDB(wkey(2), weekRec([{ id: 't2', label: 'Other', vision: 'nv2', done: true, doneAt: doneAt(2) }]));
+      const real = sandbox.loadWeekIDB;
+      sandbox.loadWeekIDB = wk => (wk === wkey(1) ? Promise.reject(new Error('boom')) : real(wk));
+      try {
+        const r = await call('vision_activity', { id: 'nv2' });
+        expect(r.intentions[0].done.map(d => d.taskId)).toEqual(['t2']);
+      } finally { sandbox.loadWeekIDB = real; }
+    });
+
+    test('vision_activity works while the Vision is in view', async () => {
+      await sandbox.saveWeekIDB(wkey(0), weekRec([{ id: 't1', label: 'Row', vision: 'nv2', done: true, doneAt: doneAt(0) }]));
+      await call('open_vision', {});
+      const r = await call('vision_activity', { id: 'nv2' });
+      expect(r.intentions[0].done.map(d => d.taskId)).toEqual(['t1']);
+      expect(_state.getMapKind()).toBe('vision');
+    });
   });
 });
 
@@ -1566,5 +1929,488 @@ describe('manifest (mcp-updates.md section 3)', () => {
       expect(listed.has(name) || (def.read && viaResource.has(name)), `${name} is neither listed nor read by a resource`).toBe(true);
     }
     for (const r of m.resources) if (r.tool) expect(tools[r.tool]?.read, r.name).toBe(true);
+  });
+});
+
+// The review's agent surface (docs/specs/vision-review.md section 6, rows 3 to 10):
+// the app holds the state, the bridge reads it and stores what the user said in
+// conversation; nothing here finishes or discards a review.
+describe('vision review (spec section 6)', () => {
+  const WK = '2026-45';
+  const DAY = 86400000;
+  const iso = ms => new Date(ms).toISOString();
+  const vb = (id, children = []) => ({ id, type: 'branch', branch: id, label: 'Sea', children, side: 'left', _ts: 1 });
+  const intent = (id, parent, extra = {}) => ({ id, type: 'activity', branch: 'nvb1', parent, label: 'L ' + id, children: [], _ts: 1, ...extra });
+  // Order of the walk: r1 (3m, due), r2 (legacy year), r3, r3x. r4 achieved and r5 let go are skipped.
+  const RECORD = () => ({
+    nodes: [
+      vb('nvb1', ['r1', 'r2', 'r3', 'r4', 'r5']),
+      intent('r1', 'nvb1', { horizon: '3m', horizonAt: iso(Date.now() - 100 * DAY) }),
+      intent('r2', 'nvb1', { horizon: 'year' }),
+      intent('r3', 'nvb1', { children: ['r3x'] }), intent('r3x', 'r3'),
+      intent('r4', 'nvb1', { achieved: true, achievedAt: iso(Date.now() - DAY), horizon: '3m', horizonAt: iso(Date.now() - 2 * DAY) }),
+      intent('r5', 'nvb1', { dropped: true }),
+    ],
+    tombstones: [], crdtVersion: 1,
+  });
+  const node = id => _state.get().nodes.find(n => n.id === id);
+  const visionUndo = () => _state.getVisionUndoStack().length;
+  const hist = () => _state.getVisionHistory();
+  const barUp = () => _state.getElement('vision-review-bar').classList.contains('visible');
+  const settleIO = () => _state.settleVisionHistory();
+  const ids = r => r.pending.map(p => p.id);
+  // The app's own Keep for a due or legacy intention, which the bridge's confirm_intention refuses.
+  const keepIntention = id => sandbox.recordReviewDecision(id, 'keep');
+
+  beforeEach(async () => {
+    _state.setTipsSeen({ vision: true });
+    _state.useRealIDB(true);
+    const db = await sandbox.openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['weeks', 'misc'], 'readwrite');
+      tx.objectStore('weeks').clear();
+      tx.objectStore('misc').clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    forgetVisionHistory();
+    _state.setMapKind('week');
+    _state.setCurrentView('mindmap');
+    _state.setWindowInnerWidth(1280);
+    const week = defaultWeekData();
+    await sandbox.saveWeekIDB(WK, structuredClone(week));
+    await sandbox.saveValueIDB('vision', RECORD());
+    _state.set(week);
+    _state.clearToast();
+    await loadVisionHistory();
+  });
+  afterEach(async () => {
+    await settleIO();
+    pauseVisionReview();
+    if (_state.getMapKind() === 'vision') await sandbox.switchView('mindmap');
+    forgetVisionHistory();
+    _state.useRealIDB(false);
+  });
+
+  const inView = async () => { await call('open_vision', {}); _state.clearToast(); };
+
+  test('row 3: read_vision_review from a week view lists the whole order with a reason each, and opens nothing', async () => {
+    const r = await call('read_vision_review', {});
+    expect(_state.getMapKind()).toBe('week');
+    expect(Object.keys(r).sort()).toEqual(['decided', 'due', 'inProgress', 'lastReviewAt', 'pending', 'snapshots', 'total']);
+    expect(r).toMatchObject({ lastReviewAt: null, inProgress: false, total: 4, decided: 0, snapshots: [] });
+    expect(r.pending).toEqual([
+      { id: 'r1', label: 'L r1', branch: 'Sea', reason: 'due' },
+      { id: 'r2', label: 'L r2', branch: 'Sea', reason: 'legacy-horizon' },
+      { id: 'r3', label: 'L r3', branch: 'Sea', reason: 'open' },
+      { id: 'r3x', label: 'L r3x', branch: 'Sea', reason: 'open' },
+    ]);
+    expect(visionUndo()).toBe(0);
+    expect(hist().current).toBeNull();
+  });
+
+  test('row 3: the reason is the bar\'s own, a starving intention included', async () => {
+    const week = sandbox.weekKeyForDate(new Date());
+    _state.setVisionServing({
+      anchorWeek: week, anyLink: true,
+      byId: new Map([['r3', { done4w: 0, rollup4w: 0, lastServedWeek: null, starving: true }]]),
+    });
+    const r = await call('read_vision_review', {});
+    expect(r.pending.find(p => p.id === 'r3').reason).toBe('starving');
+    // One function, two readers: the pending list and the bar's hint.
+    expect(sandbox.visionReviewReason(node('r3') || RECORD().nodes.find(n => n.id === 'r3'))).toBe('starving');
+  });
+
+  test('row 3: due follows the dot\'s rule (lastReviewAt older than 91 days)', async () => {
+    expect((await call('read_vision_review', {})).due).toBe(false);
+    const h = emptyVisionHistory();
+    h.lastReviewAt = iso(Date.now() - 92 * DAY);
+    await saveVisionHistory(h);
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ due: true, lastReviewAt: h.lastReviewAt });
+    const fresh = emptyVisionHistory();
+    fresh.lastReviewAt = iso(Date.now() - 90 * DAY);
+    await saveVisionHistory(fresh);
+    expect((await call('read_vision_review', {})).due).toBe(false);
+  });
+
+  test('row 3: with a walk in progress, pending drops what holds a decision, and snapshots list id, at, kind, counts', async () => {
+    await inView();
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ inProgress: true, total: 4, decided: 1 });
+    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+    expect(r.snapshots).toHaveLength(1);
+    expect(Object.keys(r.snapshots[0]).sort()).toEqual(['at', 'counts', 'id', 'kind']);
+    expect(r.snapshots[0].kind).toBe('before-first-review');
+  });
+
+  test('row 3: read from a week view while a walk is in progress, nothing opened', async () => {
+    await inView();
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    await call('open_week', { week: WK });
+    const r = await call('read_vision_review', {});
+    expect(_state.getMapKind()).toBe('week');
+    expect(r).toMatchObject({ inProgress: true, decided: 1 });
+    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+  });
+
+  test('row 3: a vision with no open intention reads empty pending', async () => {
+    await sandbox.saveValueIDB('vision', { nodes: [vb('nvb1', [])], tombstones: [], crdtVersion: 1 });
+    sandbox.clearVisionServing();
+    await sandbox.refreshVisionLookup();
+    const r = await call('read_vision_review', {});
+    expect(r).toMatchObject({ pending: [], total: 0, due: false, inProgress: false });
+  });
+
+  test('row 4: start_vision_review opens the Vision, takes the first snapshot, shows the bar, answers row 3\'s resource; one agent toast; no vision undo entry', async () => {
+    const r = await call('start_vision_review', {});
+    expect(_state.getMapKind()).toBe('vision');
+    expect(hist().current).toMatchObject({ decisions: {} });
+    expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review']);
+    expect(barUp()).toBe(true);
+    expect(_state.getReviewStepId()).toBe('r1');
+    expect(r).toMatchObject({ inProgress: true, total: 4, decided: 0 });
+    expect(ids(r)).toEqual(['r1', 'r2', 'r3', 'r3x']);
+    expect(visionUndo()).toBe(0);
+    expect(_state.getToastIsAgent()).toBe(true);
+  });
+
+  test('row 4: with one paused it resumes it, not a second walk', async () => {
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    const startedId = hist().current.id;
+    pauseVisionReview();
+    expect(barUp()).toBe(false);
+    const r = await call('start_vision_review', {});
+    expect(hist().current.id).toBe(startedId);
+    expect(barUp()).toBe(true);
+    expect(_state.getReviewStepId()).toBe('r2');
+    expect(r).toMatchObject({ decided: 1 });
+    expect(hist().snapshots).toHaveLength(1);
+  });
+
+  test('row 4: no open intention is wrong_type, and nothing starts', async () => {
+    await sandbox.saveValueIDB('vision', { nodes: [vb('nvb1', ['r5']), intent('r5', 'nvb1', { dropped: true })], tombstones: [], crdtVersion: 1 });
+    const err = await call('start_vision_review', {}).catch(e => e);
+    expect(err.code).toBe('wrong_type');
+    expect(err.message).toMatch(/no open intention/);
+    expect(hist().current).toBeNull();
+    expect(barUp()).toBe(false);
+  });
+
+  test('row 5: confirm_intention stores keep, advances the bar and shows an agent toast', async () => {
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    keepIntention('r2');
+    // The app's timers run fast here, so the toast is caught as it is shown.
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = (text, ms, opts) => { toasts.push([text, opts]); return realToast(text, ms, opts); };
+    let r;
+    try { r = await call('confirm_intention', { id: 'r3' }); } finally { sandbox.showToast = realToast; }
+    expect(hist().current.decisions).toEqual({ r1: 'keep', r2: 'keep', r3: 'keep' });
+    expect(_state.getReviewStepId()).toBe('r3x');
+    expect(ids(r)).toEqual(['r3x']);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0][0]).toContain('L r3');
+    expect(toasts[0][1]).toMatchObject({ agent: true });
+    expect(visionUndo()).toBe(0);
+  });
+
+  test('row 5: confirm_intention refuses a due goal and a legacy year horizon, naming the tools to use; nothing is stored', async () => {
+    await call('start_vision_review', {});
+    for (const id of ['r1', 'r2']) {
+      const err = await call('confirm_intention', { id }).catch(e => e);
+      expect(err.code).toBe('wrong_type');
+      expect(err.message).toMatch(/extend_horizon, set_status achieved, set_status dropped or set_horizon/);
+    }
+    expect(hist().current.decisions).toEqual({});
+    expect(_state.getReviewStepId()).toBe('r1');
+    // The bar and the bridge read one classification.
+    expect(sandbox.reviewStepCase(node('r1'))).toBe('due');
+    expect(sandbox.reviewStepCase(node('r2'))).toBe('legacy');
+  });
+
+  test('row 4: a paused review whose remaining intentions were all closed finishes at once; the toast says so and inProgress is false', async () => {
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    keepIntention('r2');
+    pauseVisionReview();
+    // Close what is left while the walk is paused (r3 let go, r3x achieved).
+    node('r3').dropped = true;
+    node('r3x').achieved = true;
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = (text, ms, opts) => { toasts.push([text, opts]); return realToast(text, ms, opts); };
+    let r;
+    try { r = await call('start_vision_review', {}); } finally { sandbox.showToast = realToast; }
+    expect(r.inProgress).toBe(false);
+    expect(hist().current).toBeNull();
+    expect(barUp()).toBe(false);
+    expect(toasts.map(x => x[0])).toEqual([sandbox.t('bridge.toast.start_vision_review_finished')]);
+    expect(toasts[0][0]).not.toBe(sandbox.t('bridge.toast.start_vision_review'));
+    expect(toasts[0][1]).toMatchObject({ agent: true });
+  });
+
+  test('row 5: confirming an intention the bar is not on keeps the bar where it is', async () => {
+    await call('start_vision_review', {});
+    await call('confirm_intention', { id: 'r3' });
+    expect(hist().current.decisions).toEqual({ r3: 'keep' });
+    expect(_state.getReviewStepId()).toBe('r1');
+  });
+
+  test('row 5: wrong_type with no walk in progress, for a decided, closed or unknown-kind node; not_in_view and not_found as the other vision tools', async () => {
+    await inView();
+    const none = await call('confirm_intention', { id: 'r1' }).catch(e => e);
+    expect(none.code).toBe('wrong_type');
+    expect(none.message).toMatch(/no review is in progress/);
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    await expect(codeOf(call('confirm_intention', { id: 'r1' }))).resolves.toBe('wrong_type');   // already decided
+    await expect(codeOf(call('confirm_intention', { id: 'r4' }))).resolves.toBe('wrong_type');   // achieved
+    await expect(codeOf(call('confirm_intention', { id: 'r5' }))).resolves.toBe('wrong_type');   // let go
+    await expect(codeOf(call('confirm_intention', { id: 'nvb1' }))).resolves.toBe('wrong_type'); // a branch
+    await expect(codeOf(call('confirm_intention', { id: 'nope' }))).resolves.toBe('not_found');
+    await expect(codeOf(call('confirm_intention', {}))).resolves.toBe('bad_args');
+    await expect(codeOf(call('confirm_intention', { id: 'r2', extra: 1 }))).resolves.toBe('bad_args');
+    await call('open_week', { week: WK });
+    await expect(codeOf(call('confirm_intention', { id: 'r2' }))).resolves.toBe('not_in_view');
+    const weekTask = addActivity('Gym');
+    await expect(codeOf(call('confirm_intention', { id: weekTask }))).resolves.toBe('wrong_type');
+    expect(hist().current.decisions).toEqual({ r1: 'keep' });
+  });
+
+  test('row 5 and 9: the last confirmation finishes the review in the app: snapshot, lastReviewAt, current null, the closing dialog', async () => {
+    await call('start_vision_review', {});
+    for (const id of ['r1', 'r2', 'r3']) keepIntention(id);
+    expect(hist().current).not.toBeNull();
+    const last = await call('confirm_intention', { id: 'r3x' });
+    expect(hist().current).toBeNull();
+    expect(typeof hist().lastReviewAt).toBe('string');
+    expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+    expect(hist().snapshots[1].counts).toMatchObject({ kept: 4 });
+    expect(dialog?.open).toBe(true);
+    // Finished: nothing is in progress any more, so pending is the whole order again.
+    expect(last).toMatchObject({ inProgress: false, decided: 0, total: 4, lastReviewAt: hist().lastReviewAt });
+    expect(last.snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+  });
+
+  test('row 5: confirming while the review is paused stores the decision and does not bring the bar back', async () => {
+    await call('start_vision_review', {});
+    pauseVisionReview();
+    keepIntention('r2');
+    expect(hist().current.decisions).toEqual({ r2: 'keep' });
+    expect(barUp()).toBe(false);
+  });
+
+  test('row 9: no tool finishes or discards a review, and no tool decides without a toast', () => {
+    const names = bridgeManifest().tools.map(t => t.name);
+    expect(names.filter(n => /(^|_)(finish|discard|abandon)(_|$)/.test(n))).toEqual([]);
+    expect(Object.keys(_state.getBridgeTools()).filter(n => /(^|_)(finish|discard|abandon)(_|$)/.test(n))).toEqual([]);
+    return expect(codeOf(call('finish_vision_review', {}))).resolves.toBe('unknown_tool');
+  });
+
+  describe('row 6: existing writes during a walk-through', () => {
+    beforeEach(async () => {
+      await call('start_vision_review', {});
+      _state.clearToast();
+    });
+
+    test('set_status dropped on the pending step stores letgo once and advances; the let-go subtree leaves the walk', async () => {
+      await call('set_status', { id: 'r3', status: 'dropped' });
+      expect(hist().current.decisions).toEqual({ r3: 'letgo' });
+      expect(ids(await call('read_vision_review', {}))).toEqual(['r1', 'r2']);
+      expect(_state.getToastIsAgent()).toBe(true);
+    });
+
+    test('set_status achieved on the step the bar is on stores achieved once and advances the bar', async () => {
+      await call('set_horizon', { id: 'r3', horizon: '12m' });
+      await call('set_status', { id: 'r1', status: 'achieved' });
+      expect(hist().current.decisions).toEqual({ r3: 'horizon', r1: 'achieved' });
+      expect(_state.getReviewStepId()).toBe('r2');
+      expect(hist().current.updatedAt).toBeGreaterThan(0);
+    });
+
+    test('the step the bar is on records exactly one decision per write (no second record from the bar\'s refresh)', async () => {
+      const seen = [];
+      const real = sandbox.recordReviewDecision;
+      sandbox.recordReviewDecision = (id, d) => { seen.push([id, d]); return real(id, d); };
+      try {
+        await call('set_status', { id: 'r1', status: 'achieved' });
+      } finally { sandbox.recordReviewDecision = real; }
+      expect(seen.filter(([id]) => id === 'r1')).toHaveLength(1);
+      expect(hist().current.decisions.r1).toBe('achieved');
+    });
+
+    test('rename_task stores edit; set_horizon stores horizon; each advances the bar', async () => {
+      await call('rename_task', { id: 'r1', label: 'Renamed' });
+      expect(hist().current.decisions).toEqual({ r1: 'edit' });
+      expect(_state.getReviewStepId()).toBe('r2');
+      await call('set_horizon', { id: 'r2', horizon: '12m' });
+      expect(hist().current.decisions).toEqual({ r1: 'edit', r2: 'horizon' });
+      expect(_state.getReviewStepId()).toBe('r3');
+    });
+
+    test('an intention already decided, closed or not walked stores nothing more', async () => {
+      keepIntention('r1');
+      await call('rename_task', { id: 'r1', label: 'Again' });               // already decided
+      expect(hist().current.decisions).toEqual({ r1: 'keep' });
+      await call('set_status', { id: 'r5', status: 'undone' });              // taken back: opens, but not walked
+      await call('rename_task', { id: 'r5', label: 'Back' });
+      const added = await call('add_task', { branch: 'nvb1', label: 'New one' });
+      await call('rename_task', { id: added.id, label: 'New one, renamed' }); // added during the walk
+      expect(hist().current.decisions).toEqual({ r1: 'keep' });
+    });
+
+    test('a no-op write (same horizon) is no answer', async () => {
+      await call('set_horizon', { id: 'r1', horizon: '3m' });
+      expect(hist().current.decisions).toEqual({});
+    });
+
+    test('while the walk is paused the write still stores its decision', async () => {
+      pauseVisionReview();
+      await call('rename_task', { id: 'r3', label: 'Quiet' });
+      expect(hist().current.decisions).toEqual({ r3: 'edit' });
+      expect(barUp()).toBe(false);
+    });
+
+    test('the write that answers the last pending intention finishes the review', async () => {
+      for (const id of ['r1', 'r2', 'r3']) keepIntention(id);
+      await call('set_status', { id: 'r3x', status: 'dropped' });
+      expect(hist().current).toBeNull();
+      expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
+      expect(dialog?.open).toBe(true);
+    });
+  });
+
+  test('row 6: outside a walk-through the writes are as before, and store nothing', async () => {
+    await inView();
+    await call('set_status', { id: 'r3', status: 'dropped' });
+    await call('rename_task', { id: 'r1', label: 'Plain' });
+    await call('set_horizon', { id: 'r2', horizon: 'none' });
+    expect(hist().current).toBeNull();
+    expect(hist().snapshots).toEqual([]);
+    expect(visionUndo()).toBe(3);
+  });
+
+  test('row 7: extend_horizon restamps a due goal as one undo step with an agent toast', async () => {
+    await inView();
+    const before = node('r1').horizonAt;
+    const r = await call('extend_horizon', { id: 'r1' });
+    expect(Date.parse(node('r1').horizonAt)).toBeGreaterThan(Date.parse(before));
+    expect(r).toMatchObject({ id: 'r1', horizon: '3m', due: false });
+    expect(visionUndo()).toBe(1);
+    expect(_state.getToastIsAgent()).toBe(true);
+    expect(hist().current).toBeNull();
+  });
+
+  test('row 7: in a walk-through it stores extend and advances', async () => {
+    await call('start_vision_review', {});
+    await call('extend_horizon', { id: 'r1' });
+    expect(hist().current.decisions).toEqual({ r1: 'extend' });
+    expect(_state.getReviewStepId()).toBe('r2');
+  });
+
+  test('row 7: wrong_type without an own 3m or 12m; not_in_view and not_found like the other vision tools', async () => {
+    await inView();
+    await sandbox.saveValueIDB('vision', RECORD());
+    await expect(codeOf(call('extend_horizon', { id: 'r2' }))).resolves.toBe('wrong_type');  // legacy year
+    await expect(codeOf(call('extend_horizon', { id: 'r3' }))).resolves.toBe('wrong_type');  // none
+    node('r3').horizon = 'someday';
+    await expect(codeOf(call('extend_horizon', { id: 'r3' }))).resolves.toBe('wrong_type');
+    node('r3').horizon = '12m';                                                               // own, but r3x inherits it
+    await expect(codeOf(call('extend_horizon', { id: 'r3x' }))).resolves.toBe('wrong_type');
+    await expect(codeOf(call('extend_horizon', { id: 'r4' }))).resolves.toBe('wrong_type');  // achieved
+    await expect(codeOf(call('extend_horizon', { id: 'nope' }))).resolves.toBe('not_found');
+    expect(visionUndo()).toBe(0);
+    await call('open_week', { week: WK });
+    await expect(codeOf(call('extend_horizon', { id: 'r1' }))).resolves.toBe('not_in_view');
+    const weekTask = addActivity('Gym');
+    await expect(codeOf(call('extend_horizon', { id: weekTask }))).resolves.toBe('wrong_type');
+  });
+
+  describe('row 8: zenit://vision/snapshot/{id}', () => {
+    async function takeOne() {
+      await call('start_vision_review', {});
+      for (const id of ['r1', 'r2', 'r3', 'r3x']) keepIntention(id);
+      return hist().snapshots;
+    }
+
+    test('projects the snapshot like the vision, with its own colors, at, kind and counts; served is null; due is as of the snapshot', async () => {
+      BRANCH_COLORS.nvb1 = { main: '#112233' };
+      const [first, review] = await takeOne();
+      BRANCH_COLORS.nvb1 = { main: '#ffffff' };
+      const snap = await call('read_vision_snapshot', { id: review.id });
+      expect(snap).toMatchObject({ id: review.id, at: review.at, kind: 'review', counts: { kept: 4 } });
+      expect(snap.branches[0].color).toBe('#112233');
+      const live = await call('read_vision', {});
+      expect(live.branches[0].color).toBe('#ffffff');
+      const r1 = snap.branches[0].intentions.find(i => i.id === 'r1');
+      expect(r1).toMatchObject({ horizon: '3m', due: true, served: null });
+      const a = (await call('read_vision_snapshot', { id: first.id })).branches[0].intentions.find(i => i.id === 'r1');
+      expect(a.served).toBeNull();
+      for (const i of snap.branches[0].intentions) expect(i.served).toBeNull();
+      expect(Object.keys(snap).sort()).toEqual(['at', 'branches', 'counts', 'id', 'kind']);
+    });
+
+    test('due is computed against the snapshot\'s moment, not today', async () => {
+      const [first] = await takeOne();
+      // A copy of the snapshot stamped a year ago: the goal set 100 days before today was not due then.
+      const h = structuredClone(hist());
+      h.snapshots[0] = { ...first, at: iso(Date.now() - 365 * DAY) };
+      sandbox.putVisionHistory(h);
+      const snap = await call('read_vision_snapshot', { id: first.id });
+      expect(snap.branches[0].intentions.find(i => i.id === 'r1').due).toBe(false);
+    });
+
+    test('an unknown id is not_found, a missing or non-string id is bad_args; it works from a week view and opens nothing', async () => {
+      const [first] = await takeOne();
+      await call('open_week', { week: WK });
+      await expect(codeOf(call('read_vision_snapshot', { id: 'nope' }))).resolves.toBe('not_found');
+      await expect(codeOf(call('read_vision_snapshot', {}))).resolves.toBe('bad_args');
+      await expect(codeOf(call('read_vision_snapshot', { id: 5 }))).resolves.toBe('bad_args');
+      await expect(codeOf(call('read_vision_snapshot', { id: first.id, x: 1 }))).resolves.toBe('bad_args');
+      const snap = await call('read_vision_snapshot', { id: first.id });
+      expect(snap.kind).toBe('before-first-review');
+      expect(_state.getMapKind()).toBe('week');
+    });
+  });
+
+  describe('resource change notifications', () => {
+    test('a history save or merge tells the server once; a no-op save stays silent', async () => {
+      const ws = await pairedSocket();
+      const events = () => ws.sent.filter(f => f.event === 'week-saved' && f.wk === 'vision-history').length;
+      await loadVisionHistory();
+      await call('start_vision_review', {});
+      await settleIO();
+      const afterStart = events();
+      expect(afterStart).toBeGreaterThanOrEqual(1);
+      await saveVisionHistory(structuredClone(hist()));            // same content: silent
+      await settleIO();
+      expect(events()).toBe(afterStart);
+      keepIntention('r1');
+      await settleIO();
+      expect(events()).toBe(afterStart + 1);
+    });
+  });
+
+  test('rows 3 to 8 are described for the agent: tools, resources, instructions', () => {
+    const m = bridgeManifest();
+    const byName = Object.fromEntries(m.tools.map(t => [t.name, t]));
+    for (const name of ['start_vision_review', 'confirm_intention', 'extend_horizon']) {
+      expect(byName[name], name).toBeTruthy();
+      expect(byName[name].annotations.readOnlyHint, name).toBe(false);
+    }
+    expect(byName.confirm_intention.inputSchema.required).toEqual(['id']);
+    expect(byName.extend_horizon.inputSchema.required).toEqual(['id']);
+    const res = Object.fromEntries(m.resources.map(r => [r.name, r]));
+    expect(res['vision-review']).toMatchObject({ uri: 'zenit://vision/review', tool: 'read_vision_review' });
+    expect(res['vision-snapshot']).toMatchObject({ uriTemplate: 'zenit://vision/snapshot/{id}', tool: 'read_vision_snapshot', args: { id: 'week' } });
+    expect(m.instructions).toContain('zenit://vision/review');
+    expect(m.instructions).toContain('never decide for them');
+    expect(m.minServer).toBe('1.2.0');
   });
 });

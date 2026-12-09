@@ -44,7 +44,7 @@ Sent by the page right after `ready` (an authenticated, paired tab only), and ag
 | 2 | `minServer` | The lowest server version this manifest needs (for the hooks it names) |
 | 3 | `instructions` | The agent instructions text (today the `instructions` array in `server.js`) |
 | 4 | `tools` | Name, description, JSON Schema for the input (without `app`, which the server adds), annotations, optional `hook` (section 3.3) |
-| 5 | `resources` | URI or URI template, description, the read tool it maps to, the argument mapping (a fixed small vocabulary: `day` as integer, `week` with `current` meaning none) |
+| 5 | `resources` | URI or URI template, description, the read tool it maps to, the argument mapping (a fixed small vocabulary: `day` as integer, `week` with `current` meaning none; `week` passes any one path segment through, so the Vision snapshot template `zenit://vision/snapshot/{id}` uses it for an id rather than a new kind, which a published 1.2.0 server would reject together with the whole manifest) |
 
 The page builds the manifest from `BRIDGE_TOOLS` plus a description table next to it, so a tool and its description live in one place. The schemas move from zod in `server.js` to JSON Schema in the page; argument validation stays where it already is, in the page (`_bridgeBad`).
 

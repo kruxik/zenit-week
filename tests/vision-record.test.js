@@ -79,7 +79,9 @@ describe('validateAndRepairVision', () => {
     expect(out.nodes.find(n => n.id === 'i1').children).toEqual([]);
   });
 
-  it('normalises horizon to the three values or absent', () => {
+  it('keeps a horizon string as stored and drops a non-string one', () => {
+    // C2 (vision-review 2.6): an unknown horizon string survives so a newer
+    // build's value is not wiped by this one; a non-string is never a horizon.
     const nodes = link([branch('vb1'),
       intention('a', 'vb1', 'vb1', { horizon: 'year' }),
       intention('b', 'vb1', 'vb1', { horizon: 'decade' }),
@@ -87,7 +89,7 @@ describe('validateAndRepairVision', () => {
     const out = validateAndRepairVision(record(nodes));
     const h = id => out.nodes.find(n => n.id === id).horizon;
     expect(h('a')).toBe('year');
-    expect(h('b')).toBeUndefined();
+    expect(h('b')).toBe('decade');
     expect(h('c')).toBeUndefined();
   });
 
@@ -114,7 +116,7 @@ describe('validateAndRepairVision', () => {
     const a = out.nodes.find(n => n.id === 'a');
     expect(a.dropped).toBe(true);
     expect(a.droppedAt).toBe('t');
-    expect(a.horizon).toBe('years');
+    expect(a.horizon).toBe('someday');
     expect(out.nodes.find(n => n.id === 'b')).not.toHaveProperty('droppedAt');
   });
 

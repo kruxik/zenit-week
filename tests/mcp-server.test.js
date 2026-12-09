@@ -8,6 +8,7 @@ import {
   appName, appMatches, routeWarning, readOrigins, addOrigin, removeOrigin, lastUsedSite,
   HANDSHAKE_TIMEOUT_MS, WRITE_BUDGET_PER_MIN, PAIR_TIMEOUT_MS, appBundleOf, peerPidFromLsof, browserHint,
   compareVersions, updateNote, UPDATE_ACTIONS,
+  urisForVisionHistorySaved, VISION_HISTORY_KEY,
   validateManifest, cleanSchema, mergeManifests, matchResource, manifestNeeds, manifestHash, listedTool,
   readManifestCache, writeManifestCache, manifestPath, MANIFEST_LIMITS,
 } from '../mcp/core.js';
@@ -319,6 +320,43 @@ describe('resource updates', () => {
     expect(READ_TOOLS.has('open_vision')).toBe(false);
     expect(READ_TOOLS.has('set_horizon')).toBe(false);
   });
+
+  // Vision link, agent surface (docs/specs/vision-link.md section 6).
+  test('vision_activity is a read, set_vision_link is a write', () => {
+    expect(READ_TOOLS.has('vision_activity')).toBe(true);
+    expect(READ_TOOLS.has('set_vision_link')).toBe(false);
+  });
+
+  test('vision_activity never spends the write budget; set_vision_link does', async () => {
+    connect();
+    for (let i = 0; i < WRITE_BUDGET_PER_MIN; i++) relay.call('set_vision_link', {}).catch(() => {});
+    await expect(relay.call('set_vision_link', {})).rejects.toMatchObject({ code: 'rate_limited' });
+    const read = relay.call('vision_activity', {});
+    // Pending (sent to the app), not rejected with rate_limited.
+    await expect(Promise.race([read.then(() => 'done', e => e.code), new Promise(r => setTimeout(() => r('pending'), 20))])).resolves.toBe('pending');
+    read.catch(() => {});
+    for (const p of relay.pending.values()) clearTimeout(p.timer);
+  });
+
+  test('the baseline lists the new tools and the new add_task argument, with no new hook or server version', () => {
+    const baseline = JSON.parse(fs.readFileSync(new URL('../mcp/baseline-manifest.json', import.meta.url), 'utf8'));
+    const byName = Object.fromEntries(baseline.tools.map(x => [x.name, x]));
+    expect(byName.vision_activity.annotations.readOnlyHint).toBe(true);
+    expect(byName.vision_activity.inputSchema.properties.weeks).toMatchObject({ type: 'integer', minimum: 1, maximum: 26 });
+    expect(byName.set_vision_link.inputSchema.required).toEqual(['id', 'vision']);
+    expect(byName.set_vision_link.hook).toBeUndefined();
+    expect(byName.add_task.inputSchema.properties.vision.type).toBe('string');
+    expect(baseline.minServer).toBe('1.2.0');
+    expect(validateManifest(baseline)).toBeTruthy();
+    expect(baseline.instructions).toContain('never invent a link the user would not recognise');
+  });
+
+  test('the README lists the new tools and the one sentence', () => {
+    const readme = fs.readFileSync(new URL('../mcp/README.md', import.meta.url), 'utf8');
+    expect(readme).toContain('`set_vision_link`');
+    expect(readme).toContain('`vision_activity`');
+    expect(readme).toContain('never invent a link the user would not recognise');
+  });
 });
 
 describe('port range (setup spec section 5)', () => {
@@ -442,6 +480,67 @@ describe('production and dev side by side (setup spec section 6)', () => {
     expect(readOrigins(file)).toEqual([]);
     expect(removeOrigin('abc.ngrok-free.app', file)).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// The review's agent surface (docs/specs/vision-review.md section 6).
+describe('vision review resources', () => {
+  const baseline = () => JSON.parse(fs.readFileSync(new URL('../mcp/baseline-manifest.json', import.meta.url), 'utf8'));
+
+  test('a history save touches zenit://vision/review and nothing else', () => {
+    const t = connect();
+    relay.onMessage(t.tab, JSON.stringify({ type: 'event', event: 'week-saved', wk: VISION_HISTORY_KEY, sig: 'z' }));
+    expect(saved).toEqual([['vision-history', 't1']]);
+    expect(VISION_HISTORY_KEY).toBe('vision-history');
+    expect(urisForWeekSaved('vision-history', '2026-45')).toEqual(['zenit://vision/review']);
+    expect(urisForVisionHistorySaved()).toEqual(['zenit://vision/review']);
+    // The vision's own save is unchanged.
+    expect(urisForWeekSaved('vision', '2026-45')).toEqual(['zenit://vision']);
+  });
+
+  test('both new reads are reads: they never spend the write budget; the three new tools are writes', () => {
+    expect(READ_TOOLS.has('read_vision_review')).toBe(true);
+    expect(READ_TOOLS.has('read_vision_snapshot')).toBe(true);
+    for (const w of ['start_vision_review', 'confirm_intention', 'extend_horizon']) expect(READ_TOOLS.has(w), w).toBe(false);
+  });
+
+  test('the baseline lists the three tools and both resources, with no new hook or server version', () => {
+    const b = baseline();
+    const byName = Object.fromEntries(b.tools.map(x => [x.name, x]));
+    expect(byName.start_vision_review.inputSchema.properties).toEqual({});
+    expect(byName.confirm_intention.inputSchema.required).toEqual(['id']);
+    expect(byName.extend_horizon.inputSchema.required).toEqual(['id']);
+    for (const n of ['start_vision_review', 'confirm_intention', 'extend_horizon']) expect(byName[n].hook, n).toBeUndefined();
+    expect(b.tools.map(x => x.name).filter(n => /(^|_)(finish|discard|abandon)(_|$)/.test(n))).toEqual([]);
+    expect(b.minServer).toBe('1.2.0');
+    expect(validateManifest(b)).toBeTruthy();
+    expect(b.instructions).toContain('never decide for them');
+    expect(b.instructions).toContain('zenit://vision/review');
+  });
+
+  test('the resources route: the review is exact, a snapshot id is one path segment, passed through', () => {
+    const { resources } = validateManifest(baseline());
+    expect(matchResource(resources, 'zenit://vision/review')).toMatchObject({ resource: { name: 'vision-review', tool: 'read_vision_review' }, args: {}, app: null });
+    expect(matchResource(resources, 'zenit://vision')).toMatchObject({ resource: { name: 'vision' } });
+    expect(matchResource(resources, 'zenit://vision/snapshot/9f1c-22?app=abc.ngrok-free.app')).toMatchObject({
+      resource: { name: 'vision-snapshot', tool: 'read_vision_snapshot' }, args: { id: '9f1c-22' }, app: 'abc.ngrok-free.app',
+    });
+    expect(matchResource(resources, 'zenit://vision/snapshot/a/b')).toBeNull();
+    expect(matchResource(resources, 'zenit://vision/snapshot/')).toBeNull();
+  });
+
+  test('a published 1.2.0 server accepts this manifest: the snapshot template uses a kind it already knows', () => {
+    // The kinds of 1.2.0 (RESOURCE_ARG_KINDS there): an unknown one would make it drop the whole manifest.
+    const published = ['day', 'week'];
+    for (const r of baseline().resources) for (const kind of Object.values(r.args || {})) expect(published, r.name).toContain(kind);
+  });
+
+  test('the README and the extension manifest list the tools, the resources and the two sentences', () => {
+    const readme = fs.readFileSync(new URL('../mcp/README.md', import.meta.url), 'utf8');
+    for (const n of ['`start_vision_review`', '`confirm_intention`', '`extend_horizon`', '`zenit://vision/review`', '`zenit://vision/snapshot/{id}`']) expect(readme, n).toContain(n);
+    expect(readme).toContain('never decide for them');
+    const ext = JSON.parse(fs.readFileSync(new URL('../mcp/manifest.json', import.meta.url), 'utf8'));
+    for (const n of ['start_vision_review', 'confirm_intention', 'extend_horizon']) expect(ext.tools.map(x => x.name), n).toContain(n);
   });
 });
 
