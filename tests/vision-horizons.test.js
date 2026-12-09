@@ -5,7 +5,7 @@ import {
   _state, openDB, saveWeekIDB, saveValueIDB, switchView, setHorizon, applyHorizon,
   extendHorizon, applyExtendHorizon, isHorizonDue, isGoalHorizon, horizonFilterKey,
   horizonFilterMatchSet, effectiveHorizon, canBeAchieved, visionHorizonIcon,
-  visionLegacyMark, visionDueIcon, showContextMenu, createTask, setStatus, stripVisionNode,
+  visionDueIcon, showContextMenu, createTask, setStatus, stripVisionNode,
   validateAndRepairVision, canExtendHorizon,
 } from './setup.js';
 
@@ -95,7 +95,7 @@ describe('the stamp (H1)', () => {
   });
 
   it('applyHorizon is the one stamp site (menu, bridge, walk-through)', () => {
-    applyHorizon('k2', 'years');
+    applyHorizon('k2', 'someday');
     expect(typeof node('k2').horizonAt).toBe('string');
     applyHorizon('k2', null);
     expect(node('k2')).not.toHaveProperty('horizonAt');
@@ -137,8 +137,8 @@ describe('due (H3, H4)', () => {
     expect(isHorizonDue({ ...at(NOW - 364 * DAY), horizon: '12m' }, NOW)).toBe(false);
   });
 
-  it('years, someday, legacy year and an unknown value are never due', () => {
-    for (const horizon of ['years', 'someday', 'year', 'decade']) {
+  it('someday, legacy year and an unknown value are never due', () => {
+    for (const horizon of ['someday', 'year', 'decade']) {
       expect(isHorizonDue({ ...at(NOW - 4000 * DAY), horizon }, NOW)).toBe(false);
     }
   });
@@ -185,7 +185,7 @@ describe('extend (H6)', () => {
   it('is refused without an own 3m or 12m', () => {
     node('p').horizon = '3m';
     node('p').horizonAt = iso(Date.now());
-    node('k2').horizon = 'years';
+    node('k2').horizon = 'someday';
     node('q').horizon = 'year';
     const depth = _state.getVisionUndoStack().length;
     for (const id of ['k1', 'k2', 'q', 'nvb1']) expect(extendHorizon(id)).toBe(false);
@@ -202,8 +202,8 @@ describe('extend (H6)', () => {
 
 describe('legacy year (G1 to G5)', () => {
   it('still makes a goal, and is the only retired value that does', () => {
-    for (const h of ['3m', '12m', 'years', 'someday', 'year']) expect(isGoalHorizon(h)).toBe(true);
-    for (const h of ['decade', '', null, undefined, 7]) expect(isGoalHorizon(h)).toBe(false);
+    for (const h of ['3m', '12m', 'someday', 'year']) expect(isGoalHorizon(h)).toBe(true);
+    for (const h of ['years', 'decade', '', null, undefined, 7]) expect(isGoalHorizon(h)).toBe(false);
     node('k1').horizon = 'year';
     expect(effectiveHorizon(node('k1'))).toBe('year');
     expect(canBeAchieved(node('k1'))).toBe(true);
@@ -211,14 +211,12 @@ describe('legacy year (G1 to G5)', () => {
     expect(canBeAchieved(node('k2'))).toBe(false);
   });
 
-  it('wears the bolt and the question mark, a due goal wears a clock', () => {
+  it('wears one time badge: the question mark alone, a due goal a clock instead of its calendar', () => {
     node('k1').horizon = 'year';
-    expect(visionHorizonIcon(node('k1'))).toBe('#icon-calendar-bolt');
-    expect(visionLegacyMark(node('k1'))).toBe('#icon-calendar-question');
+    expect(visionHorizonIcon(node('k1'))).toBe('#icon-calendar-question');
     expect(visionDueIcon(node('k1'))).toBeNull();
     Object.assign(node('k2'), { horizon: '12m', horizonAt: iso(Date.now() - 400 * DAY) });
-    expect(visionHorizonIcon(node('k2'))).toBe('#icon-calendar-event');
-    expect(visionLegacyMark(node('k2'))).toBeNull();
+    expect(visionHorizonIcon(node('k2'))).toBeNull();
     expect(visionDueIcon(node('k2'))).toBe('#icon-clock');
     Object.assign(node('q'), { horizon: '3m', horizonAt: iso(Date.now()) });
     expect(visionHorizonIcon(node('q'))).toBe('#icon-calendar-bolt');
@@ -234,51 +232,51 @@ describe('legacy year (G1 to G5)', () => {
     expect(horizonFilterMatchSet().has('k1')).toBe(false);
   });
 
-  it('the menu offers all four values and No horizon on it (G4), never year', () => {
-    const shown = () => ['3m', '12m', 'years', 'someday', 'none']
+  it('the menu offers every value and No horizon on it (G4), never year', () => {
+    const shown = () => ['3m', '12m', 'someday', 'none']
       .filter(h => _state.getElement('ctx-horizon-' + h).style.display !== 'none');
     node('k1').horizon = 'year';
     showContextMenu(10, 10, 'k1');
-    expect(shown()).toEqual(['3m', '12m', 'years', 'someday', 'none']);
+    expect(shown()).toEqual(['3m', '12m', 'someday', 'none']);
     const src = readFileSync(resolve(import.meta.dirname, '../zenit-week.html'), 'utf8');
     expect(src).not.toContain('id="ctx-horizon-year"');
   });
 });
 
 describe('menu items per current value', () => {
-  const shown = () => ['3m', '12m', 'years', 'someday', 'none']
+  const shown = () => ['3m', '12m', 'someday', 'none']
     .filter(h => _state.getElement('ctx-horizon-' + h).style.display !== 'none');
 
   it('hides the current value only', () => {
     showContextMenu(10, 10, 'k1');
-    expect(shown()).toEqual(['3m', '12m', 'years', 'someday']);
-    for (const h of ['3m', '12m', 'years', 'someday']) {
+    expect(shown()).toEqual(['3m', '12m', 'someday']);
+    for (const h of ['3m', '12m', 'someday']) {
       node('k1').horizon = h;
       showContextMenu(10, 10, 'k1');
-      expect(shown()).toEqual(['3m', '12m', 'years', 'someday', 'none'].filter(x => x !== h));
+      expect(shown()).toEqual(['3m', '12m', 'someday', 'none'].filter(x => x !== h));
     }
   });
 
   it('offers every value, No horizon included, for a stored value this build does not know', () => {
     node('k1').horizon = 'decade';
     showContextMenu(10, 10, 'k1');
-    expect(shown()).toEqual(['3m', '12m', 'years', 'someday', 'none']);
+    expect(shown()).toEqual(['3m', '12m', 'someday', 'none']);
   });
 });
 
-describe('filter order and hotkeys 1 to 5', () => {
+describe('filter order and hotkeys 1 to 4', () => {
   const press = key => _state.triggerKeydown({
     key, preventDefault: () => {}, stopPropagation: () => {}, target: { tagName: 'DIV' },
     metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
   });
 
-  it('is 3m, 12m, years, someday, none', () => {
-    expect(_state.getHorizonFilterOrder()).toEqual(['3m', '12m', 'years', 'someday', 'none']);
+  it('is 3m, 12m, someday, none', () => {
+    expect(_state.getHorizonFilterOrder()).toEqual(['3m', '12m', 'someday', 'none']);
   });
 
   it('each digit sets its cell on the Vision and the same digit clears it', async () => {
-    const order = ['3m', '12m', 'years', 'someday', 'none'];
-    for (let i = 0; i < 5; i++) {
+    const order = ['3m', '12m', 'someday', 'none'];
+    for (let i = 0; i < 4; i++) {
       press(String(i + 1));
       await new Promise(r => setTimeout(r, 0));
       expect(_state.getHorizonFilter()).toBe(order[i]);
@@ -286,5 +284,37 @@ describe('filter order and hotkeys 1 to 5', () => {
       await new Promise(r => setTimeout(r, 0));
       expect(_state.getHorizonFilter()).toBeNull();
     }
+  });
+});
+
+describe('the retired years horizon', () => {
+  const rec = nodes => ({ nodes: [vb('vb1', nodes.map(n => n.id)), ...nodes.map(n => ({ ...n, branch: 'vb1', parent: 'vb1' }))], tombstones: [], crdtVersion: 1 });
+
+  it('becomes someday on load, keeping its stamps and never bumping _ts', () => {
+    const out = validateAndRepairVision(rec([act('y', 'vb1', { horizon: 'years', horizonAt: iso(NOW), _ts: 42 })]));
+    const y = out.nodes.find(n => n.id === 'y');
+    expect(y.horizon).toBe('someday');
+    expect(y._ts).toBe(42);
+    expect(y.horizonAt).toBe(iso(NOW));
+  });
+
+  it('is idempotent, so every device converges on the same record', () => {
+    const once = validateAndRepairVision(rec([act('y', 'vb1', { horizon: 'years', _ts: 5 })]));
+    const twice = validateAndRepairVision(structuredClone(once));
+    expect(twice.nodes.find(n => n.id === 'y')).toEqual(once.nodes.find(n => n.id === 'y'));
+  });
+
+  it('leaves an unknown string, a legacy year and a known value as stored (C2)', () => {
+    const out = validateAndRepairVision(rec([
+      act('a', 'vb1', { horizon: 'decade' }), act('b', 'vb1', { horizon: 'year' }), act('c', 'vb1', { horizon: '3m' })]));
+    const h = id => out.nodes.find(n => n.id === id).horizon;
+    expect([h('a'), h('b'), h('c')]).toEqual(['decade', 'year', '3m']);
+  });
+
+  it('is no longer a goal, a menu item or a hotkey', () => {
+    expect(isGoalHorizon('years')).toBe(false);
+    const src = readFileSync(resolve(import.meta.dirname, '../zenit-week.html'), 'utf8');
+    expect(src).not.toContain('id="ctx-horizon-years"');
+    expect(_state.getHorizonFilterOrder()).not.toContain('years');
   });
 });

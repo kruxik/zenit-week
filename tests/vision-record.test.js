@@ -116,7 +116,7 @@ describe('validateAndRepairVision', () => {
     const a = out.nodes.find(n => n.id === 'a');
     expect(a.dropped).toBe(true);
     expect(a.droppedAt).toBe('t');
-    expect(a.horizon).toBe('years');
+    expect(a.horizon).toBe('someday');
     expect(out.nodes.find(n => n.id === 'b')).not.toHaveProperty('droppedAt');
   });
 

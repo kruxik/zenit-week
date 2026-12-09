@@ -204,7 +204,7 @@ describe('the anchor badge', () => {
     // The stub has no text metrics, so a width cannot be compared here; what keeps
     // the label centred is that both sites read the one condition.
     const src = readFileSync(resolve(import.meta.dirname, '../zenit-week.html'), 'utf8');
-    expect(src).toMatch(/visionHorizonIcon\(node\), visionLegacyMark\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
+    expect(src).toMatch(/visionHorizonIcon\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
     expect(src).toMatch(/const anchorIcon\s*=\s*!isCenter \? weekAnchorIcon\(node\) : null;/);
     expect(src.match(/#icon-telescope/g).length).toBeGreaterThanOrEqual(3);
   });
@@ -240,6 +240,18 @@ describe('the picker', () => {
     expect(node('task').vision).toBe('g1');
     expect(isVisionLinkPickerOpen()).toBe(false);
     expect(_state.getUndoStack()).toHaveLength(1);
+  });
+
+  it('draws the hierarchy: an area header, intentions on a rail, a sub-intention with a guide', () => {
+    openVisionLinkPicker('task', 5, 5);
+    const area = rows().find(r => classOf(r).includes('vl-branch'));
+    expect(classOf(area.children[0])).toContain('daily-log-branch-dot');
+    const g1 = rows().find(r => r.textContent === 'g1');
+    const g1a = rows().find(r => r.textContent === 'g1a');
+    expect(classOf(g1)).toContain('vl-intention');
+    expect(classOf(g1)).not.toContain('vl-sub');
+    expect(classOf(g1a)).toContain('vl-sub');
+    expect(g1.style['--vl-color']).toBeTruthy();
   });
 
   it('marks the own choice and offers Clear, or Inherit under a linked ancestor', () => {

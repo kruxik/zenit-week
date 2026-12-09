@@ -101,7 +101,8 @@ describe('C2: a vision node keeps what this build does not know', () => {
       intention('a', 'vb1', 'vb1', { horizon: 'decade' }),
       intention('b', 'vb1', 'vb1', { horizon: 'years' })])));
     expect(find(out, 'a').horizon).toBe('decade');
-    expect(find(out, 'b').horizon).toBe('years');
+    // The retired `years` is the one value that is converted, not kept.
+    expect(find(out, 'b').horizon).toBe('someday');
   });
 
   it('still strips every field of the week-only list, whole list and one field at a time', () => {
@@ -178,7 +179,7 @@ describe('C2: an unknown horizon is inert in every reader', () => {
     _state.set(record(nodes));
     _state.setHorizonFilter('none');
     expect(horizonFilterMatchSet().has('p')).toBe(true);
-    _state.setHorizonFilter('years');
+    _state.setHorizonFilter('decade');
     expect(horizonFilterMatchSet().has('p')).toBe(false);
     _state.setHorizonFilter(null);
   });

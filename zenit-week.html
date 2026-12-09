@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
                'sha256-IXyj74gCNdgepKOwYWQaLPjM2suoEVBajYu5u1JyBc4='
-               'sha256-gBEMWEjLulMSZUODH4e22nQohJ932jZ7jas+h1Hzwt8=';
+               'sha256-Iot0aUrQ2Els9i8eQG49CoQ4oDghTx0wFQthde+mPeY=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -855,8 +855,10 @@ function isProductionHost(hostname) {
   /* The walk's bar stays up for the whole walk and a comment may be opened in
      the middle of it, so it sits under the full-height comment panel (--z-panel)
      rather than at the popover layer the short banners use, yet above the FAB. */
-  #vision-review-bar { z-index: var(--z-inline-editor); }
-  #vision-review-bar { transition: opacity 0.2s ease, transform 0.2s ease, bottom 0.15s ease; }
+  #vision-review-bar {
+    z-index: var(--z-inline-editor);
+    transition: opacity 0.2s ease, transform 0.2s ease, bottom 0.15s ease;
+  }
   /* The walk's focus keeps the view-level row open (--z-chrome, above this bar),
      so the bar climbs to the second rung, the update banner's rule, instead of
      lying under the row's buttons. */
@@ -1904,8 +1906,11 @@ function isProductionHost(hostname) {
   #vision-link-panel.visible { display: flex; }
 
   /* The Vision link picker: a popover in the dialog vocabulary, wider than the
-     baseline panel because it lists the vision. The rows are .ctx-item; the
-     depth rides in --vl-depth so indentation is one rule, not one per level. */
+     baseline panel because it lists the vision. The rows are .ctx-item. An area
+     is a header row (its colour dot, small caps); its intentions sit under it on
+     a rail in the area's colour (--vl-color), and a sub-intention hangs off its
+     parent by an elbow guide. The depth rides in --vl-depth, so indentation is
+     one rule, not one per level. */
   #vision-link-panel {
     width: min(320px, calc(100vw - 16px));
     max-height: calc(100vh - 16px);
@@ -1913,10 +1918,40 @@ function isProductionHost(hostname) {
   #vision-link-panel .dialog-body { padding: 8px 0; gap: 8px; min-height: 0; flex: 1; }
   #vision-link-filter { margin: 0 12px; flex-shrink: 0; }
   .vl-list { overflow-y: auto; min-height: 0; }
-  .vl-list .ctx-item { padding: 8px 20px 8px calc(20px + var(--vl-depth, 0) * 16px); font-size: var(--font-md); }
-  .vl-list .ctx-item.vl-branch { cursor: default; font-weight: 600; color: var(--text-secondary); pointer-events: none; }
-  .vl-list .ctx-item.vl-fixed { color: var(--text-secondary); }
-  .vl-list .ctx-item.ctx-item-selected { color: var(--accent-primary); }
+  .vl-list .ctx-item { position: relative; padding: 8px 20px 8px calc(24px + var(--vl-depth, 0) * 16px); font-size: var(--font-md); }
+  .vl-list .ctx-item.vl-fixed { padding-left: 20px; color: var(--text-secondary); }
+  .vl-list .ctx-item.vl-branch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 6px 20px;
+    font-size: var(--font-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    cursor: default;
+    pointer-events: none;
+  }
+  .vl-list .ctx-item.vl-intention::before {
+    content: '';
+    position: absolute;
+    left: 24px; top: 0; bottom: 0;
+    border-left: 2px solid var(--vl-color, var(--border-subtle));
+    opacity: 0.45;
+  }
+  .vl-list .ctx-item.vl-sub::after {
+    content: '';
+    position: absolute;
+    left: calc(38px + (var(--vl-depth) - 2) * 16px); top: 0;
+    width: 8px; height: 50%;
+    border-left: 1px solid var(--border-default);
+    border-bottom: 1px solid var(--border-default);
+    border-bottom-left-radius: var(--radius-sm);
+  }
+  .vl-list .ctx-item.vl-intention { padding-left: calc(34px + (var(--vl-depth, 1) - 1) * 16px); }
+  .vl-list .ctx-item.ctx-item-selected { color: var(--accent-primary); font-weight: 600; }
 
   #cp-sb-canvas {
     width: 160px;
@@ -4162,6 +4197,30 @@ function isProductionHost(hostname) {
     color: var(--text-primary);
     padding: 4px 0 12px;
   }
+  /* The walk-through's closing summary, built into the confirm body: a count
+     per line, label left and number right, then the goals reached since. */
+  .review-summary { display: flex; flex-direction: column; gap: 4px; min-width: 260px; }
+  .review-summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 24px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+  }
+  .review-summary-row.review-summary-zero { color: var(--text-secondary); }
+  .review-summary-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .review-summary-heading {
+    margin-top: 12px;
+    font-size: var(--font-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .review-summary-list { margin: 0; padding-left: 18px; color: var(--text-primary); }
+  .review-summary-list li { padding: 2px 0; overflow-wrap: anywhere; }
   #app-confirm-body {
     max-width: 360px;
     white-space: pre-line;
@@ -5177,7 +5236,6 @@ Or remove them later in Settings → Help.</div>
   <div class="ctx-separator" id="ctx-sep-horizon"></div>
   <div class="ctx-item" id="ctx-horizon-3m"><svg class="icon" aria-hidden="true"><use href="#icon-calendar-bolt"/></svg> <span data-i18n="menu.horizon.3m">Within 3 months</span></div>
   <div class="ctx-item" id="ctx-horizon-12m"><svg class="icon" aria-hidden="true"><use href="#icon-calendar-event"/></svg> <span data-i18n="menu.horizon.12m">Within a year</span></div>
-  <div class="ctx-item" id="ctx-horizon-years"><svg class="icon" aria-hidden="true"><use href="#icon-calendar-stats"/></svg> <span data-i18n="menu.horizon.years">In a few years</span></div>
   <div class="ctx-item" id="ctx-horizon-someday"><svg class="icon" aria-hidden="true"><use href="#icon-calendar-down"/></svg> <span data-i18n="menu.horizon.someday">Someday</span></div>
   <div class="ctx-item" id="ctx-horizon-none"><svg class="icon" aria-hidden="true"><use href="#icon-calendar-question"/></svg> <span data-i18n="menu.horizon.none">No horizon</span></div>
   <div class="ctx-separator" id="ctx-sep-2"></div>
@@ -5819,7 +5877,7 @@ Or remove them later in Settings → Help.</div>
         <div class="help-row"><span data-i18n="help.filterDay">Filter day</span> <span><kbd>1</kbd>–<kbd>7</kbd></span></div>
         <div class="help-row"><span data-i18n="filter.unscheduled">Unscheduled</span> <kbd>8</kbd></div>
         <div class="help-row"><span data-i18n="agenda.overdue">Overdue</span> <kbd>0</kbd></div>
-        <div class="help-row"><span data-i18n="help.filterHorizon">Filter horizon (Vision) - 3 months · year · few years · someday · none</span> <span><kbd>1</kbd>–<kbd>5</kbd></span></div>
+        <div class="help-row"><span data-i18n="help.filterHorizon">Filter horizon (Vision) - 3 months · year · someday · none</span> <span><kbd>1</kbd>–<kbd>4</kbd></span></div>
         <div class="help-row"><span data-i18n="help.fitView">Fit to view</span> <kbd>F</kbd></div>
         <div class="help-row"><span data-i18n="help.cycleViewLevel">Cycle view level</span> <kbd>W</kbd></div>
         <div class="help-row"><span data-i18n="help.prevWeek">Previous week</span> <span><kbd>[</kbd> <kbd>⇧ ←</kbd></span></div>
@@ -5871,7 +5929,7 @@ Or remove them later in Settings → Help.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.what">The Vision (V) is one mind map of where you want your life to go and why. Branches are life areas, nodes are intentions, and the comment is the reason. It has no days, repetitions or done: the week is where things get done.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.letGo">Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.achieved">Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.</div>
-        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - within 3 months, within a year, in a few years or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock appears beside the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-5.</div>
+        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.horizon">Horizon - within 3 months, within a year or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock replaces the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-4.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.review">A review is the quarterly walk through the vision: right-click the center (or long-press it) and choose Review the vision, then answer each intention in turn - let it go, edit it, keep it, or for a goal whose window has passed (the clock) extend it or mark it achieved. The close button on the bar (or Esc) pauses; Continue the review picks it up later. A small dot on the Vision tab says a review is due (3 months since the last), paused, or that you have not opened the Vision in 4 weeks; the center wears it too while a review is due or paused. Nothing opens by itself.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.collapse">Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);" data-i18n="help.vision.focus">Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.</div>
@@ -7153,8 +7211,10 @@ async function saveSchedule(data) {
 // never writes a week, and writing a week never touches the vision.
 const VISION_STORAGE_KEY = 'vision';
 // The four horizons a user can set. `3m` and `12m` are windows that start when
-// they are set (horizonAt); `years` and `someday` have none.
-const VISION_HORIZONS = new Set(['3m', '12m', 'years', 'someday']);
+// they are set (horizonAt); `someday` has none. The old "In a few years" (`years`)
+// is gone: stripVisionNode turns a stored one into `someday` (VISION_RETIRED_HORIZON).
+const VISION_HORIZONS = new Set(['3m', '12m', 'someday']);
+const VISION_RETIRED_HORIZON = 'years';
 // The old "This year": readable and still a goal, never written by any path (the
 // menu, the filter stamp and the bridge all go through VISION_HORIZONS). The user
 // decides each one; nothing migrates it.
@@ -7212,6 +7272,14 @@ function stripVisionNode(n) {
   for (const k of VISION_WEEK_ONLY_FIELDS) delete n[k];
   if (!keepDemo) delete n._demo;
   if (n.horizon !== undefined && typeof n.horizon !== 'string') delete n.horizon;
+  // The retired `years` becomes `someday`, with no `_ts` bump on purpose: every
+  // device runs this same pure conversion on load and after a merge, so they
+  // converge without a write, and a device that still holds `years` (an older
+  // build) cannot out-stamp a newer edit with it. A later real edit of the
+  // horizon carries its own `_ts` and wins as usual. `horizonAt` is left as it
+  // is: `someday` is no window, so nothing reads it. Any other unknown string
+  // is still kept as stored (C2).
+  if (n.horizon === VISION_RETIRED_HORIZON) n.horizon = 'someday';
   // The stamp belongs to a horizon (H5): none, no stamp. Never invented here (H4).
   if (n.horizon === undefined) delete n.horizonAt;
   if (n.collapsed !== undefined && n.collapsed !== true) delete n.collapsed;
@@ -7924,7 +7992,8 @@ function startNameMemoryWhenIdle() {
 }
 
 // The link a new task of this name would take, or null: the index is not ready,
-// the name folds to nothing, or the remembered intention is gone (M5). 'none' is
+// the name folds to nothing, or the remembered intention is gone, let go or
+// achieved (M5). 'none' is
 // a remembered answer and comes back as it is.
 function rememberedVisionLink(label) {
   if (!_nameMemoryReady) return null;
@@ -7938,7 +8007,8 @@ function rememberedVisionLink(label) {
     if (hit.vision === 'none') return 'none';
     const lookup = visionLookup();
     const target = lookup && lookup.get(hit.vision);
-    return target && target.type === 'activity' ? hit.vision : null;
+    // A let-go or achieved intention is not offered again: the task stays unlinked.
+    return target && target.type === 'activity' && isOpenIntention(target) ? hit.vision : null;
   }
   return null;
 }
@@ -8006,7 +8076,10 @@ async function computeVisionServing(now = new Date()) {
   }
 
   let anyLink = false;
-  for (const wk of lookback) {
+  // A link resolves only to an activity of the vision (resolveVisionLink), so a
+  // vision with none can be served by no week: nothing to read, same result.
+  const canResolve = [...visionById.values()].some(n => n.type === 'activity');
+  for (const wk of canResolve ? lookback : []) {
     let data = null;
     try { data = isWeekInMemory(wk) ? weekData : await loadWeekIDB(wk); } catch (e) {
       console.warn('[zenit-week] Vision serving read failed:', wk, e);
@@ -10887,7 +10960,7 @@ function _computeNodeSize(nodeId) {
     textW = lines.reduce((max, line) => Math.max(max, measureText(line, style.fontSize, fontWeight)), 0);
     if ((type === 'activity' || type === 'branch') && !isThisNodeEditing) {
       if (node.priority === 'high' || node.priority === 'critical') textW += nodeBadgeSize + style.padX;
-      const right = [node.unplanned, node.reusable, node.dropped, visionAchieved(node), visionStarvingIcon(node), visionHorizonIcon(node), visionLegacyMark(node), visionDueIcon(node), weekAnchorIcon(node)].filter(Boolean).length;
+      const right = [node.unplanned, node.reusable, node.dropped, visionAchieved(node), visionStarvingIcon(node), visionHorizonIcon(node), visionDueIcon(node), weekAnchorIcon(node)].filter(Boolean).length;
       if (right) textW += right * nodeBadgeSize + (right - 1) * nodeBadgeGap + style.padX;
     }
   }
@@ -14401,7 +14474,7 @@ const TRANSLATIONS = {
     'tips.commentIntroVision':    'The comment holds the why behind this intention. Click or tap the badge to read or edit it.',
     'tips.commentKey':            'Open the comment',
     'tips.horizonCaption':        'Horizon',
-    'tips.horizon':               'When you mean it to happen: within 3 months, within a year, in a few years, or someday. A question mark means no horizon yet. Change it from the menu.',
+    'tips.horizon':               'When you mean it to happen: within 3 months, within a year, or someday. A question mark means no horizon yet. Change it from the menu.',
     'tips.levels':                'How much detail the map draws. Rocks shows the big picture, Pebbles goes one level deeper with each tap, Sand shows everything. Nothing is lost - it just steps into the background.',
     'tips.views':                 'Four views: Vision is the long view the weeks are planned against, Mindmap to plan the week, Agenda day by day, Stats for how it went.',
     'tips.gotIt':                 'Got it',
@@ -14418,7 +14491,6 @@ const TRANSLATIONS = {
     'menu.takeBack':              'Take back',
     'menu.horizon.3m':            'Within 3 months',
     'menu.horizon.12m':           'Within a year',
-    'menu.horizon.years':         'In a few years',
     'menu.horizon.someday':       'Someday',
     'menu.horizon.none':          'No horizon',
     'toast.letGo':                'Let go',
@@ -14447,13 +14519,13 @@ const TRANSLATIONS = {
     'review.discard.ok':          'Discard',
     'review.done.title':          'Review finished',
     'review.done.ok':             'Done',
-    'review.done.kept':           'Kept: {n}',
-    'review.done.edited':         'Edited: {n}',
-    'review.done.letGo':          'Let go: {n}',
-    'review.done.achieved':       'Achieved: {n}',
-    'review.done.extended':       'Extended: {n}',
-    'review.done.horizons':       'Horizon set: {n}',
-    'review.done.achievedSince':  'Goals achieved since the last review:',
+    'review.done.kept':           'Kept',
+    'review.done.edited':         'Edited',
+    'review.done.letGo':          'Let go',
+    'review.done.achieved':       'Achieved',
+    'review.done.extended':       'Extended',
+    'review.done.horizons':       'Horizon set',
+    'review.done.achievedSince':  'Goals achieved since the last review',
     'vision.achievedOn':          'Achieved {date}',
     'vision.serving.thisWeek':    '{n} done · this week',
     'vision.serving.lastWeek':    '{n} done · last week',
@@ -14523,6 +14595,7 @@ const TRANSLATIONS = {
     'bridge.toast.set_horizon':   '{label} set to {horizon}',
     'bridge.toast.extend_horizon': '{label}: horizon extended',
     'bridge.toast.start_vision_review': 'Started the review of the Vision',
+    'bridge.toast.start_vision_review_finished': 'The review of the Vision is finished: nothing was left to ask',
     'bridge.toast.confirm_intention': '{label}: kept in the review',
     'bridge.toast.undo':          'Undid {what}',
     'bridge.toast.redo':          'Redid {what}',
@@ -14731,7 +14804,7 @@ const TRANSLATIONS = {
     'help.vision.what': 'The Vision (V) is one mind map of where you want your life to go and why. Branches are life areas, nodes are intentions, and the comment is the reason. It has no days, repetitions or done: the week is where things get done.',
     'help.vision.letGo': 'Let go (X) keeps an intention you have given up without erasing it; Take back (U) reopens it.',
     'help.vision.achieved': 'Achieved (D) marks a goal you have reached: a trophy and the date stay on the node. Only an intention with a horizon is a goal - habits and visions do not end. Take back (U) reopens it.',
-    'help.vision.horizon': 'Horizon - within 3 months, within a year, in a few years or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock appears beside the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-5.',
+    'help.vision.horizon': 'Horizon - within 3 months, within a year or someday - is set from the context menu and shown as a badge on the node. A 3-month or 1-year horizon is a window that starts when you set it; once it has passed, a small clock replaces the badge. An old "This year" wears a question mark until you pick a new horizon. Filter by horizon with the Horizon button or 1-4.',
     'help.vision.review': 'A review is the quarterly walk through the vision: right-click the center (or long-press it) and choose Review the vision, then answer each intention in turn - let it go, edit it, keep it, or for a goal whose window has passed (the clock) extend it or mark it achieved. The close button on the bar (or Esc) pauses; Continue the review picks it up later. A small dot on the Vision tab says a review is due (3 months since the last), paused, or that you have not opened the Vision in 4 weeks; the center wears it too while a review is due or paused. Nothing opens by itself.',
     'help.vision.collapse': 'Collapse a node with children to hide its subtree; the badge counts what is hidden, and a click expands it.',
     'help.vision.focus': 'Focus branch fits one area and folds and dims the rest; Esc, F, the logo, a click on the centre or the Focus cell ends it.',
@@ -14739,7 +14812,7 @@ const TRANSLATIONS = {
     'help.vision.weekKeys': 'Week keys do nothing here: Done, Unplanned (U), days (1-8), Reusable (R), move to another week (N, B), week navigation and Clear week.',
     'help.escClose':              'Close panel / menu',
     'help.filterDay':             'Filter day',
-    'help.filterHorizon':         'Filter horizon (Vision) - 3 months · year · few years · someday · none',
+    'help.filterHorizon':         'Filter horizon (Vision) - 3 months · year · someday · none',
     'help.undo':                  'Undo',
     'help.redo':                  'Redo',
     'help.navFitDesc':            'Click the logo to clear filters, levels and focus and fit the whole map.',
@@ -15035,7 +15108,7 @@ const TRANSLATIONS = {
     'tips.commentIntroVision':    'Komentář drží důvod, proč o záměr stojíš. Klikni nebo tapni na odznak a přečteš si ho či upravíš.',
     'tips.commentKey':            'Otevřít komentář',
     'tips.horizonCaption':        'Horizont',
-    'tips.horizon':               'Kdy to má nastat: do 3 měsíců, do roka, za pár let, nebo jednoho dne. Otazník znamená, že horizont ještě chybí. Změníš ho v nabídce.',
+    'tips.horizon':               'Kdy to má nastat: do 3 měsíců, do roka, nebo jednoho dne. Otazník znamená, že horizont ještě chybí. Změníš ho v nabídce.',
     'tips.levels':                'Jak detailně se mapa kreslí. Kameny ukáží to hlavní, Oblázky jdou každým tapnutím o úroveň hlouběji, Písek ukáže vše. Nic se neztratí - jen ustoupí do pozadí.',
     'tips.views':                 'Čtyři pohledy: Vize je dlouhý výhled, podle kterého se týdny plánují, Mapa pro plánování týdne, Agenda po dnech, Statistika pro výsledek.',
     'tips.gotIt':                 'Rozumím',
@@ -15052,7 +15125,6 @@ const TRANSLATIONS = {
     'menu.takeBack':              'Vzít zpět',
     'menu.horizon.3m':            'Do 3 měsíců',
     'menu.horizon.12m':           'Do roka',
-    'menu.horizon.years':         'Za pár let',
     'menu.horizon.someday':       'Jednoho dne',
     'menu.horizon.none':          'Bez horizontu',
     'toast.letGo':                'Necháno být',
@@ -15067,7 +15139,7 @@ const TRANSLATIONS = {
     'review.pause':               'Pozastavit průchod',
     'review.position':            '{n} / {total}',
     'review.edit':                'Upravit',
-    'review.keep':                'Ponechat',
+    'review.keep':                'Platí',
     'review.extend':              'Prodloužit',
     'review.hint.due3m':          'Ty 3 měsíce uplynuly.',
     'review.hint.due12m':         'Ten rok uplynul.',
@@ -15081,13 +15153,13 @@ const TRANSLATIONS = {
     'review.discard.ok':          'Zahodit',
     'review.done.title':          'Průchod dokončen',
     'review.done.ok':             'Hotovo',
-    'review.done.kept':           'Ponecháno: {n}',
-    'review.done.edited':         'Upraveno: {n}',
-    'review.done.letGo':          'Necháno být: {n}',
-    'review.done.achieved':       'Dosaženo: {n}',
-    'review.done.extended':       'Prodlouženo: {n}',
-    'review.done.horizons':       'Nastaven horizont: {n}',
-    'review.done.achievedSince':  'Cíle dosažené od posledního průchodu:',
+    'review.done.kept':           'Ponecháno',
+    'review.done.edited':         'Upraveno',
+    'review.done.letGo':          'Necháno být',
+    'review.done.achieved':       'Dosaženo',
+    'review.done.extended':       'Prodlouženo',
+    'review.done.horizons':       'Nastaven horizont',
+    'review.done.achievedSince':  'Cíle dosažené od posledního průchodu',
     'vision.achievedOn':          'Dosaženo {date}',
     'vision.serving.thisWeek':    '{n} hotovo · tento týden',
     'vision.serving.lastWeek':    '{n} hotovo · minulý týden',
@@ -15157,6 +15229,7 @@ const TRANSLATIONS = {
     'bridge.toast.set_horizon':   '{label} má horizont {horizon}',
     'bridge.toast.extend_horizon': '{label}: horizont prodloužen',
     'bridge.toast.start_vision_review': 'Průchod vizí začal',
+    'bridge.toast.start_vision_review_finished': 'Průchod vizí je hotový: nezbylo nic k zodpovězení',
     'bridge.toast.confirm_intention': '{label}: ponecháno v průchodu',
     'bridge.toast.undo':          'Vráceno zpět: {what}',
     'bridge.toast.redo':          'Zopakováno: {what}',
@@ -15365,7 +15438,7 @@ const TRANSLATIONS = {
     'help.vision.what': 'Vize (V) je jedna myšlenková mapa toho, kam chceš svůj život vést a proč. Větve jsou oblasti života, uzly záměry a komentář je důvod. Nemá dny, opakování ani hotovo: věci se dělají v týdnu.',
     'help.vision.letGo': 'Nechat být (X) ponechá záměr, který už nechceš naplnit, aniž by se smazal; Vzít zpět (U) ho znovu otevře.',
     'help.vision.achieved': 'Dosaženo (D) označí cíl, kterého jsi dosáhl: na uzlu zůstane pohár a datum. Cílem je jen záměr s horizontem - návyky a vize nekončí. Vzít zpět (U) ho znovu otevře.',
-    'help.vision.horizon': 'Horizont - do 3 měsíců, do roka, za pár let nebo jednoho dne - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Horizont na 3 měsíce nebo rok je okno, které začíná ve chvíli, kdy ho nastavíš; po jeho uplynutí se vedle odznaku objeví malé hodiny. Starý horizont „Letos“ nosí otazník, dokud nevybereš nový. Filtruješ podle horizontu tlačítkem Horizont nebo klávesami 1-5.',
+    'help.vision.horizon': 'Horizont - do 3 měsíců, do roka nebo jednoho dne - nastavíš v kontextové nabídce a ukáže se jako odznak na uzlu. Horizont na 3 měsíce nebo rok je okno, které začíná ve chvíli, kdy ho nastavíš; po jeho uplynutí odznak nahradí malé hodiny. Starý horizont „Letos“ nosí otazník, dokud nevybereš nový. Filtruješ podle horizontu tlačítkem Horizont nebo klávesami 1-4.',
     'help.vision.review': 'Průchod je čtvrtletní procházka vizí: klikni pravým tlačítkem na střed (nebo ho dlouze stiskni) a vyber Projít vizi, pak odpověz u každého záměru - nech ho být, uprav ho, ponech ho, nebo u cíle s uplynulým oknem (hodiny) ho prodluž či označ za dosažený. Zavírací tlačítko lišty (nebo Esc) průchod pozastaví, Pokračovat v průchodu ho později obnoví. Malá tečka na záložce Vize říká, že je průchod na řadě (3 měsíce od posledního), pozastavený, nebo že Vize 4 týdny nebyla otevřená; střed ji nosí taky, dokud je průchod na řadě nebo pozastavený. Nic se samo neotevře.',
     'help.vision.collapse': 'Uzel s potomky můžeš sbalit a skrýt jeho podstrom; odznak ukazuje, kolik je skryto, a kliknutím se rozbalí.',
     'help.vision.focus': 'Zaměřit větev přiblíží jednu oblast a ostatní sbalí a ztlumí; zaměření ukončí Esc, F, logo, klik na střed nebo políčko Zaměření.',
@@ -15373,7 +15446,7 @@ const TRANSLATIONS = {
     'help.vision.weekKeys': 'Klávesy týdne tu nic nedělají: Hotovo, Neplánováno (U), dny (1-8), Opakované (R), přesun do jiného týdne (N, B), pohyb mezi týdny a Vymazat týden.',
     'help.escClose':              'Zavřít panel / menu',
     'help.filterDay':             'Filtr dne',
-    'help.filterHorizon':         'Filtr horizontu (Vize) - 3 měsíce · rok · za pár let · jednoho dne · bez',
+    'help.filterHorizon':         'Filtr horizontu (Vize) - 3 měsíce · rok · jednoho dne · bez',
     'help.undo':                  'Zpět',
     'help.redo':                  'Znovu',
     'help.navFitDesc':            'Kliknutím na logo zrušíš filtry, úrovně i zaměření a uvidíš celou mapu.',
@@ -18963,7 +19036,6 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
   const hasAchievedIcon  = !isCenter && visionAchieved(node);
   const horizonIcon      = !isCenter ? visionHorizonIcon(node) : null;
   const starvingIcon     = !isCenter ? visionStarvingIcon(node) : null;
-  const legacyMark       = !isCenter ? visionLegacyMark(node) : null;
   const dueIcon          = !isCenter ? visionDueIcon(node) : null;
   const hasServingLine   = !isCenter && !!servingLineFor(node);
   const anchorIcon       = !isCenter ? weekAnchorIcon(node) : null;
@@ -18976,7 +19048,6 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     hasDroppedIcon   && '#icon-ban',
     hasAchievedIcon  && '#icon-trophy',
     horizonIcon,
-    legacyMark,
     dueIcon,
     starvingIcon,
     anchorIcon,
@@ -18986,7 +19057,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
     const blockW = lines.reduce((max, l) => Math.max(max, measureText(l, fontSize, fontWeight)), 0);
     const leftW  = hasPriorityIcon ? badgeSize : 0;
     const rightW = rightIcons.length ? rightIcons.length * badgeSize + (rightIcons.length - 1) * badgeGap : 0;
-    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][achieved?][horizon?][legacy?][due?][starving?][anchor?][gap][edge]:
+    // [edge][gap][priority?][gap][text block][gap][bolt?][repeat?][ban?][achieved?][horizon-or-due?][starving?][anchor?][gap][edge]:
     // every gap between edge, icon and text is the same `gap` - padX when the text
     // sets the width, wider and still even when the minimum width wins.
     const gaps = 2 + (hasPriorityIcon ? 1 : 0) + (rightIcons.length ? 1 : 0);
@@ -19013,7 +19084,7 @@ function makeNodeGroup(id, x, y, label, type, branch, node, side) {
       if (href === '#icon-trophy') badge(href, rightCursor, 'achieved-badge', getThemeColors().ACHIEVED_ACCENT);
       else if (href === starvingIcon) badge(href, rightCursor, 'starving-badge', 'var(--accent-warning-text)');
       else if (href === dueIcon) badge(href, rightCursor, 'due-badge', 'var(--text-secondary)');
-      else badge(href, rightCursor, href === horizonIcon || href === legacyMark ? 'horizon-badge' : href === anchorIcon ? 'anchor-badge' : undefined);
+      else badge(href, rightCursor, href === horizonIcon ? 'horizon-badge' : href === anchorIcon ? 'anchor-badge' : undefined);
       rightCursor += badgeSize + badgeGap;
     });
   }
@@ -21411,10 +21482,10 @@ function dayFilterMatchSet() {
 }
 
 // ─── Horizon filter (Vision) ─────────────────────────────────────────────────
-// Hotkeys 1-5 and the Horizon menu, in this order. 'none' is an intention with
+// Hotkeys 1-4 and the Horizon menu, in this order. 'none' is an intention with
 // no horizon of its own or inherited.
-const HORIZON_FILTER_ORDER = ['3m', '12m', 'years', 'someday', 'none'];
-// The context menu offers the same five, in the same order.
+const HORIZON_FILTER_ORDER = ['3m', '12m', 'someday', 'none'];
+// The context menu offers the same four, in the same order.
 const HORIZON_MENU_VALUES = HORIZON_FILTER_ORDER;
 
 // A sub-intention without a horizon belongs to its parent's, so a "within 3
@@ -21436,13 +21507,13 @@ function horizonFilterKey(h) {
 // The badge an intention wears on the Vision, one per horizon, the same icons
 // as its context menu. A sub-intention that inherits its horizon wears none -
 // its parent already says it; only an intention with no horizon at all asks.
-// The legacy `year` wears the bolt of 3m; the question mark that asks the user
-// to decide it is a second badge (visionLegacyMark).
+// An intention never wears more than one time badge: the legacy `year` wears
+// only the question mark that asks the user to decide it, and a due goal wears
+// the clock (visionDueIcon) instead of its calendar.
 const HORIZON_ICONS = {
   '3m': '#icon-calendar-bolt',
   '12m': '#icon-calendar-event',
   year: '#icon-calendar-bolt',
-  years: '#icon-calendar-stats',
   someday: '#icon-calendar-down',
   none: '#icon-calendar-question',
 };
@@ -21461,20 +21532,14 @@ function achievedDateText(node) {
 
 function visionHorizonIcon(node) {
   if (!node || node.type !== 'activity' || !isVisionInView()) return null;
+  if (visionDueIcon(node)) return null;
+  if (node.horizon === LEGACY_HORIZON) return HORIZON_ICONS.none;
   if (isGoalHorizon(node.horizon)) return HORIZON_ICONS[node.horizon];
   return effectiveHorizon(node) === null ? HORIZON_ICONS.none : null;
 }
 
-// G2: a legacy `year` reads "decide me" - the no-horizon question mark beside its
-// bolt. Own value only; the one condition the drawing (makeNodeGroup) and the
-// width measure (_computeNodeSize) both read.
-function visionLegacyMark(node) {
-  if (!node || node.type !== 'activity' || !isVisionInView()) return null;
-  return node.horizon === LEGACY_HORIZON ? HORIZON_ICONS.none : null;
-}
-
-// The due badge (spec 2.4): a quiet clock next to the horizon badge once the
-// window has passed. The same shared-condition pattern as the starving mark.
+// The due badge (spec 2.4): a quiet clock in place of the horizon badge once the
+// window has passed (never both). The same shared-condition pattern as the starving mark.
 function visionDueIcon(node) {
   if (!node || !isVisionInView()) return null;
   return isHorizonDue(node) ? '#icon-clock' : null;
@@ -22087,6 +22152,7 @@ function _renderStatsVisionSection() {
   sec.appendChild(title);
 
   const visionPct = _pct(share.visionDone, share.total);
+  // Operations is hatched, as unplanned is: work not tied to the vision, kept apart from the empty bar's flat grey.
   const opsColor = 'var(--text-placeholder)';
   // The bar sits in a branch row, like the rows below it, so the legend under it
   // gets the same gap the other sections' legends get from the row above them.
@@ -22095,7 +22161,7 @@ function _renderStatsVisionSection() {
   const bar = document.createElement('div');
   bar.className = 'stats-bar';
   bar.appendChild(_statsBarSeg((share.visionDone / share.total) * 100, 'var(--accent-primary)', false));
-  bar.appendChild(_statsBarSeg((share.otherDone / share.total) * 100, opsColor, false));
+  bar.appendChild(_statsBarSeg((share.otherDone / share.total) * 100, opsColor, true));
   barRow.appendChild(bar);
   sec.appendChild(barRow);
 
@@ -22103,7 +22169,7 @@ function _renderStatsVisionSection() {
   legend.className = 'stats-bar-legend';
   legend.appendChild(_statsLegendItem('div', 'var(--accent-primary)', `${t('stats.vision.vision')} ${visionPct}%`));
   legend.appendChild(_statsLegendItem('div', opsColor,
-    `${t('stats.vision.operations')} ${100 - visionPct}%`));
+    `${t('stats.vision.operations')} ${100 - visionPct}%`, { hatch: true }));
   sec.appendChild(legend);
 
   for (const b of share.branches) {
@@ -23968,9 +24034,9 @@ function _windowKeydownHandler(e) {
     }
   }
 
-  // Vision canvas hotkeys 1-5: toggle the horizon filter, in menu order.
+  // Vision canvas hotkeys 1-4: toggle the horizon filter, in menu order.
   if (currentView === 'vision' && !hoveredNodeId && !e.metaKey && !e.ctrlKey
-    && !isTypingTarget(e.target) && e.key >= '1' && e.key <= '5') {
+    && !isTypingTarget(e.target) && e.key >= '1' && e.key <= '4') {
     e.preventDefault();
     const h = HORIZON_FILTER_ORDER[Number(e.key) - 1];
     deferFromInput(() => setHorizonFilter(activeHorizonFilter === h ? null : h));
@@ -25296,8 +25362,10 @@ function renderVisionLinkList() {
   }
   addCtxSeparator(vlList);
 
+  let areaColor = null;
   for (const { node: target, depth, isBranch } of filterVisionPickerRows(visionPickerRows(lookup), query)) {
     if (isBranch) {
+      areaColor = branchDotColor(target.branch || target.id);
       const row = addCtxItem(vlList, r => {
         const dot = document.createElement('span');
         dot.className = 'daily-log-branch-dot';
@@ -25306,7 +25374,9 @@ function renderVisionLinkList() {
       }, () => {}, 'vl-branch');
       setDepth(row, 0);
     } else {
-      const row = addCtxItem(vlList, target.label, pick(target.id), own === target.id ? 'ctx-item-selected' : '');
+      const cls = ['vl-intention', depth > 1 ? 'vl-sub' : '', own === target.id ? 'ctx-item-selected' : ''].filter(Boolean).join(' ');
+      const row = addCtxItem(vlList, target.label, pick(target.id), cls);
+      if (areaColor) row.style.setProperty('--vl-color', areaColor);
       setDepth(row, depth);
     }
   }
@@ -30204,6 +30274,12 @@ function rebindNode(nodeId, targetParentId, { keepInbox = false, before = null }
   const node = findNode(nodeId);
   const newParent = findNode(targetParentId);
   if (!node || !newParent) return false;
+  // The link the task lives under here, read before it leaves the ancestor that
+  // may give it (a move inside a week keeps it, as a move to another week does).
+  // Only a week task that merely inherits one: an own value travels with it, a
+  // day or tick leaf has no link of its own, the Vision has none at all.
+  const carriedLink = !isVisionInView() && node.type === 'activity' && node.vision === undefined
+    && !node.dayChild && !node.tickChild ? effectiveVisionLink(node, nodeMap) : null;
   // Remove from old parent
   if (node.parent) {
     const oldParent = findNode(node.parent);
@@ -30218,6 +30294,10 @@ function rebindNode(nodeId, targetParentId, { keepInbox = false, before = null }
     syncStatusUp(nodeId, 'unplanned');
   }
   node.parent = targetParentId;
+  // Written as the moved root's own value unless the new parent already gives it.
+  if (carriedLink !== null && effectiveVisionLink({ id: nodeId, parent: targetParentId }, nodeMap) !== carriedLink) {
+    node.vision = carriedLink;
+  }
   const newBranch = newParent.branch || newParent.id;
   node.branch = newBranch;
   // Rebinding across branches must repaint the whole subtree: colors, summary
@@ -30616,7 +30696,7 @@ function setDayFilter(day) {
   repackWithSlide(() => { activeDayFilter = day; });
 }
 
-// The Vision's counterpart: hotkeys 1-5 and the Horizon menu land here. Pass
+// The Vision's counterpart: hotkeys 1-4 and the Horizon menu land here. Pass
 // null to clear.
 function setHorizonFilter(horizon) {
   if (activeHorizonFilter === horizon) return;
@@ -31634,10 +31714,11 @@ window.addEventListener('pagehide', _flushOnTeardown);
     id = null, title, body, highlight = null,
     okLabel = 'OK', danger = false, onConfirm,
     secondaryLabel = null, secondaryDanger = false, onSecondary = null,
-    cancelLabel = null, onCancel = null, hideCancel = false,
+    cancelLabel = null, onCancel = null, hideCancel = false, renderBody = null,
   }) {
     titleEl.textContent  = title;
-    bodyEl.textContent   = body;
+    // `renderBody(el)` builds the body with DOM calls when plain text will not do.
+    if (renderBody) { bodyEl.replaceChildren(); renderBody(bodyEl); } else bodyEl.textContent = body;
     highlightEl.textContent = highlight || '';
     highlightEl.hidden = !highlight;
     _openId = id;
@@ -34087,7 +34168,9 @@ const BRIDGE_TOOLS = {
       if (!visionHistoryReady()) throw new BridgeError('not_ready', 'the review history has not loaded yet; retry in a moment');
       if (!visionReviewOrder(weekData).length) throw new BridgeError('wrong_type', 'there is no open intention to review: every intention is let go or achieved, or the Vision is empty');
       if (!startVisionReview()) throw new BridgeError('not_ready', 'the review could not start; retry in a moment');
-      _bridgeAnnounce(t('bridge.toast.start_vision_review'));
+      // A paused walk whose remaining intentions were closed meanwhile finishes
+      // at once, inside startVisionReview: say so, and the state shows inProgress false.
+      _bridgeAnnounce(t(visionReviewActive() ? 'bridge.toast.start_vision_review' : 'bridge.toast.start_vision_review_finished'));
       return visionReviewState();
     },
   },
@@ -34106,6 +34189,13 @@ const BRIDGE_TOOLS = {
       const node = _bridgeTask(id);
       if (!visionReviewActive()) throw new BridgeError('wrong_type', 'no review is in progress; the user starts one, or you call start_vision_review at their request');
       if (!visionReviewPending().includes(node.id)) throw new BridgeError('wrong_type', `${id} is not an open intention still waiting for an answer in this review`);
+      // Only the plain keep question may be answered here. A due goal or a legacy
+      // horizon asks something else in the bar (same classification as the bar).
+      const stepCase = reviewStepCase(node);
+      if (stepCase !== 'ordinary') {
+        const what = stepCase === 'legacy' ? 'has a legacy "year" horizon' : 'is a goal whose horizon window has passed';
+        throw new BridgeError('wrong_type', `${id} ${what}, so the review asks more than keep; ask the user what they want and use extend_horizon, set_status achieved, set_status dropped or set_horizon instead of confirm_intention`);
+      }
       _bridgeAnnounce(t('bridge.toast.confirm_intention', { label: node.label }), [node.id]);
       recordReviewDecision(node.id, 'keep');
       return visionReviewState();
@@ -34166,7 +34256,7 @@ const BRIDGE_TOOLS = {
       }
       const node = _bridgeTask(a.id);
       if (!canExtendHorizon(node)) {
-        throw new BridgeError('wrong_type', 'only an open intention with a 3m or 12m horizon of its own can be extended; an inherited horizon, years, someday, a let-go or an achieved one cannot');
+        throw new BridgeError('wrong_type', 'only an open intention with a 3m or 12m horizon of its own can be extended; an inherited horizon, someday, a let-go or an achieved one cannot');
       }
       return { id: node.id, toast: { label: node.label } };
     },
@@ -34593,7 +34683,7 @@ const BRIDGE_INSTRUCTIONS = [
   'Zenit Week is a weekly planner shown as a mind map: branches (categories) hold tasks, tasks may hold sub-tasks.',
   'All writes act on the week open in the app, exactly as if the user clicked; each call is one undo step and shows the user a toast.',
   'Read zenit://week/current (or call get_stats) first to learn branch and task ids. Use open_week to switch weeks before writing to another week.',
-  'Before proposing what a week should carry, read zenit://vision: the user\'s long view, a mind map of intentions (branches are life areas, comments say why). The Vision has no days, ticks or done; an intention can be let go (set_status dropped) and taken back (undone), and has an optional horizon (set_horizon: 3m, 12m, years, someday). A 3m or 12m is a window from the moment it was set; an intention read with due true has outlived it, and the user decides what comes next.',
+  'Before proposing what a week should carry, read zenit://vision: the user\'s long view, a mind map of intentions (branches are life areas, comments say why). The Vision has no days, ticks or done; an intention can be let go (set_status dropped) and taken back (undone), and has an optional horizon (set_horizon: 3m, 12m, someday). A 3m or 12m is a window from the moment it was set; an intention read with due true has outlived it, and the user decides what comes next.',
   'A goal, an intention with a horizon (its own or inherited), can be achieved (set_status achieved: reached, a milestone, the opposite of let go); habits and visions have no horizon and never end, so they cannot. undone takes an achievement back.',
   'The node tools act on the record in view: call open_vision before writing to an intention and open_week to come back. An id from the other record answers not_in_view.',
   'To restructure, move a task with move_task (under another task, or to a branch, at an index): it keeps the id, status, days, ticks, comments and sub-tasks. Never delete and re-add a task to move it.',
@@ -34659,14 +34749,14 @@ const BRIDGE_TOOL_DOCS = [
     _bObj({ id: _bs.id, priority: _bs.priority }, ['id', 'priority']), { ..._bWrite, idempotentHint: true }],
   ['set_vision_link', 'Link a week task to the Vision intention it serves (its sub-tasks inherit the link), mark it as operations with "none", or drop its own value with "clear". Week only. Link only what the user plans when it clearly serves an intention; never invent a link the user would not recognise. Same value is a no-op.',
     _bObj({ id: _bs.id, vision: { type: 'string', description: 'An intention id from zenit://vision, "none" (operations, no link) or "clear" (drop the task\'s own link, it inherits again)' } }, ['id', 'vision']), { ..._bWrite, idempotentHint: true }],
-  ['start_vision_review', 'Start the quarterly review of the Vision in the app, or continue the paused one, as the user would from the center node\'s menu: opens the Vision and shows the first question. Call it only when the user asks. Returns what the review still asks (as zenit://vision/review). Fails with wrong_type when no intention is open. You never finish or discard a review: the user does, in the app.',
+  ['start_vision_review', 'Start the quarterly review of the Vision in the app, or continue the paused one, as the user would from the center node\'s menu: opens the Vision and shows the first question. Call it only when the user asks. Returns what the review still asks (as zenit://vision/review). Fails with wrong_type when no intention is open. If the paused review had nothing left to ask, it finishes at once and inProgress is false. You never finish or discard a review: the user does, in the app.',
     _bObj(), _bWrite],
-  ['confirm_intention', 'Record that the user keeps an intention as it is, in the review in progress: stores "keep" for it and moves the review on. Only for an intention the user said to keep, in conversation; never decide for them. Writes nothing to the Vision. wrong_type when no review is in progress or the intention is not open and still waiting for an answer. Returns what the review still asks.',
+  ['confirm_intention', 'Record that the user keeps an intention as it is, in the review in progress: stores "keep" for it and moves the review on. Only for an intention the user said to keep, in conversation; never decide for them. Writes nothing to the Vision. wrong_type when no review is in progress, the intention is not open and still waiting for an answer, or it is a due goal or has a legacy year horizon: the review asks more than keep there, so ask the user and use extend_horizon, set_status achieved or dropped, or set_horizon. Returns what the review still asks.',
     _bObj({ id: { type: 'string', description: 'The intention id, from the pending list of zenit://vision/review' } }, ['id']), _bWrite],
   ['extend_horizon', 'Give a goal a fresh window, as the review\'s Extend does: restamps the 3m or 12m the intention holds itself from now. Vision only; only on the user\'s word. wrong_type on an intention with no 3m or 12m of its own. In a review it counts as the answer for that intention.',
     _bObj({ id: _bs.id }, ['id']), _bWrite],
-  ['set_horizon', 'Set when an intention is meant to happen: within 3 months (3m), within a year (12m), in a few years (years), someday, or none. Vision only. Same value is a no-op. The old value year is read but never set. A 3m or 12m is a window from the moment it was set.',
-    _bObj({ id: _bs.id, horizon: { type: 'string', enum: ['3m', '12m', 'years', 'someday', 'none'] } }, ['id', 'horizon']), { ..._bWrite, idempotentHint: true }],
+  ['set_horizon', 'Set when an intention is meant to happen: within 3 months (3m), within a year (12m), someday, or none. Vision only. Same value is a no-op. The old value year is read but never set. A 3m or 12m is a window from the moment it was set.',
+    _bObj({ id: _bs.id, horizon: { type: 'string', enum: ['3m', '12m', 'someday', 'none'] } }, ['id', 'horizon']), { ..._bWrite, idempotentHint: true }],
   ['set_days', 'Replace the weekdays of a task. Empty array removes all days. Days remove Nx ticks.',
     _bObj({ id: _bs.id, days: _bs.days }, ['id', 'days']), _bWrite],
   ['tick_task', 'Record n repetitions of an Nx task (negative n reopens the last ones).',
@@ -34809,7 +34899,7 @@ document.getElementById('export-data-btn').addEventListener('click', async () =>
 // scripts/inject-playground-seed.mjs (build step). The block below is
 // machine-managed - edit the JSON, not this constant.
 /* PLAYGROUND_SEED_START */
-const PLAYGROUND_SEED = {"week":{"nodes":[{"id":"family","type":"branch","branch":"family","label":"Family","labelCs":"Rodina","children":["n08eceff4b1b1","n86d7bb85b7a0","n3a3a88ed82ca","n1f95a172cf3c","n7d41c0a9b3e2"],"offX":0,"offY":0,"side":"right"},{"id":"work","type":"branch","branch":"work","label":"Work","labelCs":"Práce","children":["nc615d740acdd","nbc765cabdc86","nc0e506d5cc89","n399c0070935b"],"offX":0,"offY":0,"side":"left"},{"id":"me","type":"branch","branch":"me","label":"Personal","labelCs":"Osobní","children":["ne9adc6b8de35","n674c41539736","n94947d5ad65d"],"offX":0,"offY":0,"side":"right"},{"id":"growth","type":"branch","branch":"growth","label":"Growth","labelCs":"Rozvoj","side":"left","children":["ne123a2b09d2e","nae518b467484"],"offX":0,"offY":0},{"id":"nc615d740acdd","type":"activity","branch":"work","parent":"work","label":"Q4 OKR draft","labelCs":"Návrh OKR na Q4","comments":"# Agenda\n- [x] Ask Product for priorities\n- [ ] Tech debt in engineering\n- [ ] Customer journey goals","commentsCs":"# Agenda\n- [x] Zeptat se produktu na priority\n- [ ] Technický dluh v engineeringu\n- [ ] Cíle pro customer journey","done":false,"unplanned":false,"children":[],"priority":"critical","offX":0,"offY":0},{"id":"nbc765cabdc86","type":"activity","branch":"work","parent":"work","label":"1:1 with Sara","labelCs":"1:1 se Sárou","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:57.408Z","donedOn":"2026-05-12"},{"id":"nc0e506d5cc89","type":"activity","branch":"work","parent":"work","label":"Sprint review","done":false,"unplanned":false,"children":["n8b8172d2dbe9","n8993e4720c6a","ncd8a291c78bd"],"offX":0,"offY":0},{"id":"n8b8172d2dbe9","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Prep","labelCs":"Příprava","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:56.101Z","donedOn":"2026-05-12"},{"id":"n8993e4720c6a","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Review","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:20.270Z","donedOn":"2026-05-13"},{"id":"ncd8a291c78bd","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Debrief","labelCs":"Vyhodnocení","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"n399c0070935b","type":"activity","branch":"work","parent":"work","label":"Code review","done":false,"unplanned":false,"children":["nce194d8cd0df","n2113d3c4afe8","nfc2a45939626"],"offX":0,"offY":0},{"id":"nce194d8cd0df","type":"activity","tickChild":true,"tickIndex":1,"branch":"work","parent":"n399c0070935b","label":"1","done":true,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:47:32.316Z","donedOn":"2026-05-12"},{"id":"n2113d3c4afe8","type":"activity","tickChild":true,"tickIndex":2,"branch":"work","parent":"n399c0070935b","label":"2","done":true,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:05:57.265Z","donedOn":"2026-05-13"},{"id":"nfc2a45939626","type":"activity","tickChild":true,"tickIndex":3,"branch":"work","parent":"n399c0070935b","label":"3","done":false,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0},{"id":"ne123a2b09d2e","type":"activity","branch":"growth","parent":"growth","label":"AI","done":false,"unplanned":false,"children":["n3acbb94f9475","n601d146212c8","nf486f1cd2579"],"offX":0,"offY":0},{"id":"n3acbb94f9475","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Claude Code","done":false,"unplanned":false,"children":["n11a2a4a26dd6","n1474e7ac7516","n566977f573a3","n59733bcc6638","nfadba4369111","n6b02b4d97ed5","nee26e3ba5df6"],"offX":0,"offY":0,"reusable":true},{"id":"n11a2a4a26dd6","type":"activity","dayChild":true,"dayIndex":1,"branch":"growth","parent":"n3acbb94f9475","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:58:19.644Z","donedOn":"2026-05-09","offX":0,"offY":0,"reusable":true},{"id":"n1474e7ac7516","type":"activity","dayChild":true,"dayIndex":2,"branch":"growth","parent":"n3acbb94f9475","label":"Tu","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n566977f573a3","type":"activity","dayChild":true,"dayIndex":3,"branch":"growth","parent":"n3acbb94f9475","label":"We","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n59733bcc6638","type":"activity","dayChild":true,"dayIndex":4,"branch":"growth","parent":"n3acbb94f9475","label":"Th","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"nfadba4369111","type":"activity","dayChild":true,"dayIndex":5,"branch":"growth","parent":"n3acbb94f9475","label":"Fr","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n6b02b4d97ed5","type":"activity","dayChild":true,"dayIndex":6,"branch":"growth","parent":"n3acbb94f9475","label":"Sa","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"nee26e3ba5df6","type":"activity","dayChild":true,"dayIndex":0,"branch":"growth","parent":"n3acbb94f9475","label":"Su","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n601d146212c8","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Multi-Agent Teams","priority":"high","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"nf486f1cd2579","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Build MVP app","labelCs":"Postavit MVP aplikaci","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T19:01:36.028Z","donedOn":"2026-05-09","offX":0,"offY":0},{"id":"nae518b467484","type":"activity","branch":"growth","parent":"growth","label":"Addy Osmani: C. Debt","comments":"https://addyosmani.com/blog/comprehension-debt/","done":false,"unplanned":true,"children":[],"unplannedAt":"2026-05-09T19:01:41.320Z","offX":0,"offY":0},{"id":"n08eceff4b1b1","type":"activity","branch":"family","parent":"family","label":"Birthday cake for Mia","labelCs":"Narozeninový dort pro Janču","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:06:08.398Z","donedOn":"2026-05-13"},{"id":"n86d7bb85b7a0","type":"activity","branch":"family","parent":"family","label":"Plan summer trip","labelCs":"Naplánovat letní dovolenou","done":true,"unplanned":false,"children":["nd15eea9fae27","n7cf7ce957f3c"],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:06.734Z","donedOn":"2026-05-13"},{"id":"nd15eea9fae27","type":"activity","branch":"family","parent":"n86d7bb85b7a0","label":"Trips","labelCs":"Výlety","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:06.734Z","donedOn":"2026-05-13"},{"id":"n7cf7ce957f3c","type":"activity","branch":"family","parent":"n86d7bb85b7a0","label":"Requirements","labelCs":"Požadavky","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:50.882Z","donedOn":"2026-05-12"},{"id":"n3a3a88ed82ca","type":"activity","branch":"family","parent":"family","label":"Park walk together","labelCs":"Společná procházka v parku","done":false,"unplanned":false,"children":["n6838f13b1d74","na1bc2ccc40d3"],"offX":0,"offY":0},{"id":"n6838f13b1d74","type":"activity","dayChild":true,"dayIndex":1,"branch":"family","parent":"n3a3a88ed82ca","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:55:31.146Z","donedOn":"2026-05-09","offX":0,"offY":0},{"id":"na1bc2ccc40d3","type":"activity","dayChild":true,"dayIndex":5,"branch":"family","parent":"n3a3a88ed82ca","label":"Fr","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"n1f95a172cf3c","type":"activity","branch":"family","parent":"family","label":"Call grandma","labelCs":"Zavolat babičce","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:44.285Z","donedOn":"2026-05-12"},{"id":"n7d41c0a9b3e2","type":"activity","branch":"family","parent":"family","label":"Buy a flower to Lucy","labelCs":"Koupit kytičku pro Lucku","done":false,"unplanned":false,"inbox":true,"children":[],"offX":0,"offY":0},{"id":"ne9adc6b8de35","type":"activity","branch":"me","parent":"me","label":"Pushups 50","labelCs":"Kliky 50","done":false,"unplanned":false,"children":["n12d18c4d4a95","n36f3112117cb"],"reusable":true,"offX":0,"offY":0},{"id":"n12d18c4d4a95","type":"activity","tickChild":true,"tickIndex":1,"branch":"me","parent":"ne9adc6b8de35","label":"1","done":true,"unplanned":false,"priority":null,"reusable":true,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:05:52.194Z","donedOn":"2026-05-13"},{"id":"n36f3112117cb","type":"activity","tickChild":true,"tickIndex":2,"branch":"me","parent":"ne9adc6b8de35","label":"2","done":false,"unplanned":false,"priority":null,"reusable":true,"children":[],"offX":0,"offY":0},{"id":"n674c41539736","type":"activity","branch":"me","parent":"me","label":"Read 15 min","labelCs":"Číst si 15 min","done":false,"unplanned":false,"children":["na5b1d3e15099","n30eb38ef93b6","nb30d1d326106","n52c1c9b25021","ne5a34e42e5a1","n345c8128e1ad","nbdc070c7108b"],"reusable":true,"offX":0,"offY":0},{"id":"na5b1d3e15099","type":"activity","dayChild":true,"dayIndex":1,"branch":"me","parent":"n674c41539736","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:55:26.977Z","donedOn":"2026-05-09","reusable":true,"offX":0,"offY":0},{"id":"n30eb38ef93b6","type":"activity","dayChild":true,"dayIndex":2,"branch":"me","parent":"n674c41539736","label":"Tu","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"nb30d1d326106","type":"activity","dayChild":true,"dayIndex":3,"branch":"me","parent":"n674c41539736","label":"We","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n52c1c9b25021","type":"activity","dayChild":true,"dayIndex":4,"branch":"me","parent":"n674c41539736","label":"Th","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"ne5a34e42e5a1","type":"activity","dayChild":true,"dayIndex":5,"branch":"me","parent":"n674c41539736","label":"Fr","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n345c8128e1ad","type":"activity","dayChild":true,"dayIndex":6,"branch":"me","parent":"n674c41539736","label":"Sa","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"nbdc070c7108b","type":"activity","dayChild":true,"dayIndex":0,"branch":"me","parent":"n674c41539736","label":"Su","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n94947d5ad65d","type":"activity","branch":"me","parent":"me","label":"Drop off donations","labelCs":"Odvézt věci na charitu","done":false,"unplanned":true,"children":[],"unplannedAt":"2026-05-09T18:55:48.351Z","offX":0,"offY":0}]},"vision":{"nodes":[{"id":"vteam","branch":"work","label":"A team that runs without me","labelCs":"Tým, který jede i beze mě","horizon":"years","priority":"high","comments":"Why: more time to look ahead, less firefighting. The 1:1s and the Q4 OKRs are the steps.","commentsCs":"Proč: víc času na výhled, míň hašení požárů. Kroky jsou 1:1 a OKR na Q4."},{"id":"vsara","parent":"vteam","label":"Sara leads her own project","labelCs":"Sára vede vlastní projekt","horizon":"12m"},{"id":"vhire","parent":"vteam","label":"Hire two engineers","labelCs":"Přijmout dva inženýry","horizon":"12m"},{"id":"vcompany","branch":"work","label":"Start my own company","labelCs":"Založit vlastní firmu","horizon":"someday"},{"id":"vsummer","branch":"family","label":"A summer trip\ntogether every year","labelCs":"Každé léto společný výlet","horizon":"12m","collapsed":true},{"id":"vcroatia","parent":"vsummer","label":"Two weeks in Croatia","labelCs":"Dva týdny v Chorvatsku"},{"id":"vkids","parent":"vsummer","label":"Each kid picks one day trip","labelCs":"Každé dítě vybere jeden výlet"},{"id":"vgrandma","branch":"family","label":"Stay close to grandma","labelCs":"Zůstat blízko babičce"},{"id":"vhouse","branch":"family","label":"A house with a garden","labelCs":"Dům se zahradou","horizon":"someday"},{"id":"vstrong","branch":"me","label":"Strong and healthy\nfor decades","labelCs":"Silné a zdravé tělo\nna desítky let","horizon":"years","priority":"critical","comments":"Why: energy for the family and the work. Pushups and reading every day are the habit.","commentsCs":"Proč: energie pro rodinu i práci. Kliky a čtení každý den jsou návyk."},{"id":"vpush","parent":"vstrong","label":"50 pushups in a row","labelCs":"50 kliků v kuse","horizon":"3m"},{"id":"vmarathon","parent":"vstrong","label":"Run a marathon","labelCs":"Uběhnout maraton","horizon":"12m","dropped":true,"comments":"Let go: my knees say no. Strength first.","commentsCs":"Nechávám být: kolena říkají ne. Nejdřív síla."},{"id":"vread","branch":"me","label":"Read 20 books a year","labelCs":"Přečíst 20 knih za rok","horizon":"12m"},{"id":"vtravel","branch":"me","label":"A year off to\ntravel the world","labelCs":"Rok volna na cesty po světě","horizon":"someday"},{"id":"vproduct","branch":"growth","label":"Launch my own product","labelCs":"Spustit vlastní produkt","horizon":"years"},{"id":"vagents","parent":"vproduct","label":"Build with AI agents","labelCs":"Stavět s AI agenty","horizon":"3m"},{"id":"vteach","branch":"growth","label":"Teach what I learn","labelCs":"Učit druhé, co se naučím","horizon":"someday"}]},"colors":{"work":{"main":"#F24E1E"},"family":{"main":"#A259FF"},"me":{"main":"#1ABCFE"},"growth":{"main":"#0ACF83"}}};
+const PLAYGROUND_SEED = {"week":{"nodes":[{"id":"family","type":"branch","branch":"family","label":"Family","labelCs":"Rodina","children":["n08eceff4b1b1","n86d7bb85b7a0","n3a3a88ed82ca","n1f95a172cf3c","n7d41c0a9b3e2"],"offX":0,"offY":0,"side":"right"},{"id":"work","type":"branch","branch":"work","label":"Work","labelCs":"Práce","children":["nc615d740acdd","nbc765cabdc86","nc0e506d5cc89","n399c0070935b"],"offX":0,"offY":0,"side":"left"},{"id":"me","type":"branch","branch":"me","label":"Personal","labelCs":"Osobní","children":["ne9adc6b8de35","n674c41539736","n94947d5ad65d"],"offX":0,"offY":0,"side":"right"},{"id":"growth","type":"branch","branch":"growth","label":"Growth","labelCs":"Rozvoj","side":"left","children":["ne123a2b09d2e","nae518b467484"],"offX":0,"offY":0},{"id":"nc615d740acdd","type":"activity","branch":"work","parent":"work","label":"Q4 OKR draft","labelCs":"Návrh OKR na Q4","comments":"# Agenda\n- [x] Ask Product for priorities\n- [ ] Tech debt in engineering\n- [ ] Customer journey goals","commentsCs":"# Agenda\n- [x] Zeptat se produktu na priority\n- [ ] Technický dluh v engineeringu\n- [ ] Cíle pro customer journey","done":false,"unplanned":false,"children":[],"priority":"critical","offX":0,"offY":0},{"id":"nbc765cabdc86","type":"activity","branch":"work","parent":"work","label":"1:1 with Sara","labelCs":"1:1 se Sárou","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:57.408Z","donedOn":"2026-05-12"},{"id":"nc0e506d5cc89","type":"activity","branch":"work","parent":"work","label":"Sprint review","done":false,"unplanned":false,"children":["n8b8172d2dbe9","n8993e4720c6a","ncd8a291c78bd"],"offX":0,"offY":0},{"id":"n8b8172d2dbe9","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Prep","labelCs":"Příprava","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:56.101Z","donedOn":"2026-05-12"},{"id":"n8993e4720c6a","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Review","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:20.270Z","donedOn":"2026-05-13"},{"id":"ncd8a291c78bd","type":"activity","branch":"work","parent":"nc0e506d5cc89","label":"Debrief","labelCs":"Vyhodnocení","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"n399c0070935b","type":"activity","branch":"work","parent":"work","label":"Code review","done":false,"unplanned":false,"children":["nce194d8cd0df","n2113d3c4afe8","nfc2a45939626"],"offX":0,"offY":0},{"id":"nce194d8cd0df","type":"activity","tickChild":true,"tickIndex":1,"branch":"work","parent":"n399c0070935b","label":"1","done":true,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:47:32.316Z","donedOn":"2026-05-12"},{"id":"n2113d3c4afe8","type":"activity","tickChild":true,"tickIndex":2,"branch":"work","parent":"n399c0070935b","label":"2","done":true,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:05:57.265Z","donedOn":"2026-05-13"},{"id":"nfc2a45939626","type":"activity","tickChild":true,"tickIndex":3,"branch":"work","parent":"n399c0070935b","label":"3","done":false,"unplanned":false,"priority":null,"reusable":false,"children":[],"offX":0,"offY":0},{"id":"ne123a2b09d2e","type":"activity","branch":"growth","parent":"growth","label":"AI","done":false,"unplanned":false,"children":["n3acbb94f9475","n601d146212c8","nf486f1cd2579"],"offX":0,"offY":0},{"id":"n3acbb94f9475","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Claude Code","done":false,"unplanned":false,"children":["n11a2a4a26dd6","n1474e7ac7516","n566977f573a3","n59733bcc6638","nfadba4369111","n6b02b4d97ed5","nee26e3ba5df6"],"offX":0,"offY":0,"reusable":true},{"id":"n11a2a4a26dd6","type":"activity","dayChild":true,"dayIndex":1,"branch":"growth","parent":"n3acbb94f9475","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:58:19.644Z","donedOn":"2026-05-09","offX":0,"offY":0,"reusable":true},{"id":"n1474e7ac7516","type":"activity","dayChild":true,"dayIndex":2,"branch":"growth","parent":"n3acbb94f9475","label":"Tu","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n566977f573a3","type":"activity","dayChild":true,"dayIndex":3,"branch":"growth","parent":"n3acbb94f9475","label":"We","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n59733bcc6638","type":"activity","dayChild":true,"dayIndex":4,"branch":"growth","parent":"n3acbb94f9475","label":"Th","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"nfadba4369111","type":"activity","dayChild":true,"dayIndex":5,"branch":"growth","parent":"n3acbb94f9475","label":"Fr","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n6b02b4d97ed5","type":"activity","dayChild":true,"dayIndex":6,"branch":"growth","parent":"n3acbb94f9475","label":"Sa","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"nee26e3ba5df6","type":"activity","dayChild":true,"dayIndex":0,"branch":"growth","parent":"n3acbb94f9475","label":"Su","done":false,"unplanned":false,"children":[],"offX":0,"offY":0,"reusable":true},{"id":"n601d146212c8","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Multi-Agent Teams","priority":"high","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"nf486f1cd2579","type":"activity","branch":"growth","parent":"ne123a2b09d2e","label":"Build MVP app","labelCs":"Postavit MVP aplikaci","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T19:01:36.028Z","donedOn":"2026-05-09","offX":0,"offY":0},{"id":"nae518b467484","type":"activity","branch":"growth","parent":"growth","label":"Addy Osmani: C. Debt","comments":"https://addyosmani.com/blog/comprehension-debt/","done":false,"unplanned":true,"children":[],"unplannedAt":"2026-05-09T19:01:41.320Z","offX":0,"offY":0},{"id":"n08eceff4b1b1","type":"activity","branch":"family","parent":"family","label":"Birthday cake for Mia","labelCs":"Narozeninový dort pro Janču","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:06:08.398Z","donedOn":"2026-05-13"},{"id":"n86d7bb85b7a0","type":"activity","branch":"family","parent":"family","label":"Plan summer trip","labelCs":"Naplánovat letní dovolenou","done":true,"unplanned":false,"children":["nd15eea9fae27","n7cf7ce957f3c"],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:06.734Z","donedOn":"2026-05-13"},{"id":"nd15eea9fae27","type":"activity","branch":"family","parent":"n86d7bb85b7a0","label":"Trips","labelCs":"Výlety","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:07:06.734Z","donedOn":"2026-05-13"},{"id":"n7cf7ce957f3c","type":"activity","branch":"family","parent":"n86d7bb85b7a0","label":"Requirements","labelCs":"Požadavky","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:50.882Z","donedOn":"2026-05-12"},{"id":"n3a3a88ed82ca","type":"activity","branch":"family","parent":"family","label":"Park walk together","labelCs":"Společná procházka v parku","done":false,"unplanned":false,"children":["n6838f13b1d74","na1bc2ccc40d3"],"offX":0,"offY":0},{"id":"n6838f13b1d74","type":"activity","dayChild":true,"dayIndex":1,"branch":"family","parent":"n3a3a88ed82ca","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:55:31.146Z","donedOn":"2026-05-09","offX":0,"offY":0},{"id":"na1bc2ccc40d3","type":"activity","dayChild":true,"dayIndex":5,"branch":"family","parent":"n3a3a88ed82ca","label":"Fr","done":false,"unplanned":false,"children":[],"offX":0,"offY":0},{"id":"n1f95a172cf3c","type":"activity","branch":"family","parent":"family","label":"Call grandma","labelCs":"Zavolat babičce","done":true,"unplanned":false,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T21:46:44.285Z","donedOn":"2026-05-12"},{"id":"n7d41c0a9b3e2","type":"activity","branch":"family","parent":"family","label":"Buy a flower to Lucy","labelCs":"Koupit kytičku pro Lucku","done":false,"unplanned":false,"inbox":true,"children":[],"offX":0,"offY":0},{"id":"ne9adc6b8de35","type":"activity","branch":"me","parent":"me","label":"Pushups 50","labelCs":"Kliky 50","done":false,"unplanned":false,"children":["n12d18c4d4a95","n36f3112117cb"],"reusable":true,"offX":0,"offY":0},{"id":"n12d18c4d4a95","type":"activity","tickChild":true,"tickIndex":1,"branch":"me","parent":"ne9adc6b8de35","label":"1","done":true,"unplanned":false,"priority":null,"reusable":true,"children":[],"offX":0,"offY":0,"doneAt":"2026-05-12T22:05:52.194Z","donedOn":"2026-05-13"},{"id":"n36f3112117cb","type":"activity","tickChild":true,"tickIndex":2,"branch":"me","parent":"ne9adc6b8de35","label":"2","done":false,"unplanned":false,"priority":null,"reusable":true,"children":[],"offX":0,"offY":0},{"id":"n674c41539736","type":"activity","branch":"me","parent":"me","label":"Read 15 min","labelCs":"Číst si 15 min","done":false,"unplanned":false,"children":["na5b1d3e15099","n30eb38ef93b6","nb30d1d326106","n52c1c9b25021","ne5a34e42e5a1","n345c8128e1ad","nbdc070c7108b"],"reusable":true,"offX":0,"offY":0},{"id":"na5b1d3e15099","type":"activity","dayChild":true,"dayIndex":1,"branch":"me","parent":"n674c41539736","label":"Mo","done":true,"unplanned":false,"children":[],"doneAt":"2026-05-09T18:55:26.977Z","donedOn":"2026-05-09","reusable":true,"offX":0,"offY":0},{"id":"n30eb38ef93b6","type":"activity","dayChild":true,"dayIndex":2,"branch":"me","parent":"n674c41539736","label":"Tu","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"nb30d1d326106","type":"activity","dayChild":true,"dayIndex":3,"branch":"me","parent":"n674c41539736","label":"We","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n52c1c9b25021","type":"activity","dayChild":true,"dayIndex":4,"branch":"me","parent":"n674c41539736","label":"Th","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"ne5a34e42e5a1","type":"activity","dayChild":true,"dayIndex":5,"branch":"me","parent":"n674c41539736","label":"Fr","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n345c8128e1ad","type":"activity","dayChild":true,"dayIndex":6,"branch":"me","parent":"n674c41539736","label":"Sa","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"nbdc070c7108b","type":"activity","dayChild":true,"dayIndex":0,"branch":"me","parent":"n674c41539736","label":"Su","done":false,"unplanned":false,"children":[],"reusable":true,"offX":0,"offY":0},{"id":"n94947d5ad65d","type":"activity","branch":"me","parent":"me","label":"Drop off donations","labelCs":"Odvézt věci na charitu","done":false,"unplanned":true,"children":[],"unplannedAt":"2026-05-09T18:55:48.351Z","offX":0,"offY":0}]},"vision":{"nodes":[{"id":"vteam","branch":"work","label":"A team that runs without me","labelCs":"Tým, který jede i beze mě","horizon":"someday","priority":"high","comments":"Why: more time to look ahead, less firefighting. The 1:1s and the Q4 OKRs are the steps.","commentsCs":"Proč: víc času na výhled, míň hašení požárů. Kroky jsou 1:1 a OKR na Q4."},{"id":"vsara","parent":"vteam","label":"Sara leads her own project","labelCs":"Sára vede vlastní projekt","horizon":"12m"},{"id":"vhire","parent":"vteam","label":"Hire two engineers","labelCs":"Přijmout dva inženýry","horizon":"12m"},{"id":"vcompany","branch":"work","label":"Start my own company","labelCs":"Založit vlastní firmu","horizon":"someday"},{"id":"vsummer","branch":"family","label":"A summer trip\ntogether every year","labelCs":"Každé léto společný výlet","horizon":"12m","collapsed":true},{"id":"vcroatia","parent":"vsummer","label":"Two weeks in Croatia","labelCs":"Dva týdny v Chorvatsku"},{"id":"vkids","parent":"vsummer","label":"Each kid picks one day trip","labelCs":"Každé dítě vybere jeden výlet"},{"id":"vgrandma","branch":"family","label":"Stay close to grandma","labelCs":"Zůstat blízko babičce"},{"id":"vhouse","branch":"family","label":"A house with a garden","labelCs":"Dům se zahradou","horizon":"someday"},{"id":"vstrong","branch":"me","label":"Strong and healthy\nfor decades","labelCs":"Silné a zdravé tělo\nna desítky let","horizon":"someday","priority":"critical","comments":"Why: energy for the family and the work. Pushups and reading every day are the habit.","commentsCs":"Proč: energie pro rodinu i práci. Kliky a čtení každý den jsou návyk."},{"id":"vpush","parent":"vstrong","label":"50 pushups in a row","labelCs":"50 kliků v kuse","horizon":"3m"},{"id":"vmarathon","parent":"vstrong","label":"Run a marathon","labelCs":"Uběhnout maraton","horizon":"12m","dropped":true,"comments":"Let go: my knees say no. Strength first.","commentsCs":"Nechávám být: kolena říkají ne. Nejdřív síla."},{"id":"vread","branch":"me","label":"Read 20 books a year","labelCs":"Přečíst 20 knih za rok","horizon":"12m"},{"id":"vtravel","branch":"me","label":"A year off to\ntravel the world","labelCs":"Rok volna na cesty po světě","horizon":"someday"},{"id":"vproduct","branch":"growth","label":"Launch my own product","labelCs":"Spustit vlastní produkt","horizon":"someday"},{"id":"vagents","parent":"vproduct","label":"Build with AI agents","labelCs":"Stavět s AI agenty","horizon":"3m"},{"id":"vteach","branch":"growth","label":"Teach what I learn","labelCs":"Učit druhé, co se naučím","horizon":"someday"}]},"colors":{"work":{"main":"#F24E1E"},"family":{"main":"#A259FF"},"me":{"main":"#1ABCFE"},"growth":{"main":"#0ACF83"}}};
 /* PLAYGROUND_SEED_END */
 
 // First-run onboarding: seed a fully-populated example week so the canvas is
@@ -35166,10 +35256,29 @@ function visionReviewActive() {
 }
 
 // The decision counts the closing dialog and the snapshot carry.
-function visionReviewCounts(decisions) {
+// The last word counts: an intention answered Keep (or Edit, Extend, a horizon)
+// and then let go or achieved from its menu later in the walk is counted as that
+// closing, not as its first answer. `record` is the vision to read the state
+// from; a node a parent's cascade closed keeps its own answer (nobody answered
+// for it), and without a record the stored words are counted as they are.
+function visionReviewCounts(decisions, record) {
   const n = { kept: 0, edited: 0, letGo: 0, achieved: 0, extended: 0, horizons: 0 };
   const key = { keep: 'kept', edit: 'edited', letgo: 'letGo', achieved: 'achieved', extend: 'extended', horizon: 'horizons' };
-  for (const word of Object.values(decisions || {})) if (key[word]) n[key[word]]++;
+  const byId = record ? new Map(record.nodes.map(x => [x.id, x])) : null;
+  for (const [id, stored] of Object.entries(decisions || {})) {
+    let word = stored;
+    const node = byId && byId.get(id);
+    if (node && key[word] && word !== 'letgo' && word !== 'achieved' && reviewNodeClosed(node)) {
+      if (node.dropped === true) {
+        let cascaded = false;
+        for (let p = byId.get(node.parent); p && p.type === 'activity'; p = byId.get(p.parent)) {
+          if (p.dropped === true) { cascaded = true; break; }
+        }
+        if (!cascaded) word = 'letgo';
+      } else if (node.achieved === true) word = 'achieved';
+    }
+    if (key[word]) n[key[word]]++;
+  }
   return n;
 }
 
@@ -35516,7 +35625,7 @@ function finishVisionReview() {
   const cur = h && h.current;
   const record = visionReviewRecord();
   if (!cur || !record) return false;
-  const counts = visionReviewCounts(cur.decisions);
+  const counts = visionReviewCounts(cur.decisions, record);
   const next = structuredClone(h);
   const snapshot = takeVisionSnapshot('review', counts, next);
   next.lastReviewAt = snapshot.at;
@@ -35533,20 +35642,41 @@ function finishVisionReview() {
 
 // The closing dialog: what the walk did, and what was reached since the last one.
 function showReviewSummary(counts, achievedLabels) {
-  const lines = [
-    t('review.done.kept', { n: counts.kept }),
-    t('review.done.edited', { n: counts.edited }),
-    t('review.done.letGo', { n: counts.letGo }),
-    t('review.done.achieved', { n: counts.achieved }),
-  ];
-  if (counts.extended) lines.push(t('review.done.extended', { n: counts.extended }));
-  if (counts.horizons) lines.push(t('review.done.horizons', { n: counts.horizons }));
-  if (achievedLabels.length) {
-    lines.push('', t('review.done.achievedSince'), ...achievedLabels.map(l => '- ' + l));
-  }
+  const rows = [['kept', counts.kept], ['edited', counts.edited], ['letGo', counts.letGo], ['achieved', counts.achieved]];
+  if (counts.extended) rows.push(['extended', counts.extended]);
+  if (counts.horizons) rows.push(['horizons', counts.horizons]);
+  const renderBody = (el) => {
+    const box = document.createElement('div');
+    box.className = 'review-summary';
+    for (const [key, n] of rows) {
+      const row = document.createElement('div');
+      row.className = n ? 'review-summary-row' : 'review-summary-row review-summary-zero';
+      const label = document.createElement('span');
+      label.textContent = t('review.done.' + key);
+      const count = document.createElement('span');
+      count.className = 'review-summary-count';
+      count.textContent = String(n);
+      row.append(label, count);
+      box.appendChild(row);
+    }
+    if (achievedLabels.length) {
+      const heading = document.createElement('div');
+      heading.className = 'review-summary-heading';
+      heading.textContent = t('review.done.achievedSince');
+      const list = document.createElement('ul');
+      list.className = 'review-summary-list';
+      for (const l of achievedLabels) {
+        const li = document.createElement('li');
+        li.textContent = l;
+        list.appendChild(li);
+      }
+      box.append(heading, list);
+    }
+    el.appendChild(box);
+  };
   showAppConfirm({
     title: t('review.done.title'),
-    body: lines.join('\n'),
+    renderBody,
     okLabel: t('review.done.ok'),
     hideCancel: true,
     onConfirm: () => {},
@@ -35616,7 +35746,7 @@ function syncReviewBarToHistory() {
   if (pending[0] !== _reviewStepId) showReviewStep();
 }
 
-document.getElementById('vision-review-close').addEventListener('click', pauseVisionReview);
+document.getElementById('vision-review-close').addEventListener('click', () => pauseVisionReview());
 
 // ─── Vision review: the dot ───────────────────────────────────────────────────
 // One quiet mark on the Vision tab (and on the Vision's center node) says it is
@@ -35981,9 +36111,8 @@ const HINTS = {
     keys: [
       { k: '1', labelKey: 'menu.horizon.3m' },
       { k: '2', labelKey: 'menu.horizon.12m' },
-      { k: '3', labelKey: 'menu.horizon.years' },
-      { k: '4', labelKey: 'menu.horizon.someday' },
-      { k: '5', labelKey: 'menu.horizon.none' },
+      { k: '3', labelKey: 'menu.horizon.someday' },
+      { k: '4', labelKey: 'menu.horizon.none' },
     ],
   },
 };

@@ -124,9 +124,9 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `set_status` | Marks a task done, undone, dropped, unplanned or planned. On the Vision only dropped (let go), achieved (a goal reached: only an intention with a horizon) and undone (take back). |
 | `set_vision_link` | Links a week task to the Vision intention it serves (its sub-tasks inherit), marks it as operations (`none`) or drops its own link (`clear`). Week only. |
 | `start_vision_review` | Starts the quarterly review of the Vision in the app, or continues the paused one, as the center node's menu does. Only when the user asks. Returns what the review still asks. |
-| `confirm_intention` | Records that the user keeps an intention as it is, in the review in progress, and moves the review on. Writes nothing to the Vision. |
+| `confirm_intention` | Records that the user keeps an intention as it is, in the review in progress, and moves the review on. Refused for a due goal or a legacy year horizon: ask the user and use `extend_horizon`, `set_status` or `set_horizon`. Writes nothing to the Vision. |
 | `extend_horizon` | Vision only: gives a goal with its own 3m or 12m a fresh window, as the review's Extend does. |
-| `set_horizon` | Vision only: when an intention is meant to happen (3m, 12m, years, someday, none; a 3m or 12m is a window from when it was set, and the intention reads `due` once it has passed). |
+| `set_horizon` | Vision only: when an intention is meant to happen (3m, 12m, someday, none; a 3m or 12m is a window from when it was set, and the intention reads `due` once it has passed). |
 | `set_priority` | Sets normal, high or critical priority. |
 | `set_days` | Replaces a task's weekdays (1 = Monday ... 7 = Sunday). |
 | `tick_task` | Records repetitions of an Nx task. |

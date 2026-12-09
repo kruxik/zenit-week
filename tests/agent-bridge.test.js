@@ -1214,12 +1214,12 @@ describe('vision', () => {
     await expect(codeOf(call('move_task', { id: 'nv1', branch: 'nvb1' }))).resolves.toBe('not_in_view');
     await call('open_vision', {});
     const area = await call('add_branch', { label: 'Health' });
-    await call('set_horizon', { id: 'nv1', horizon: 'years' });
+    await call('set_horizon', { id: 'nv1', horizon: 'someday' });
     const kid = await call('add_task', { branch: 'nvb1', parent: 'nv1', label: 'Boat licence' });
     await call('set_status', { id: 'nv1', status: 'dropped' });
     const depth = visionUndo();
     const r = await call('move_task', { id: 'nv1', branch: area.id });
-    expect(r).toMatchObject({ id: 'nv1', parent: area.id, branch: area.id, horizon: 'years', letGo: true });
+    expect(r).toMatchObject({ id: 'nv1', parent: area.id, branch: area.id, horizon: 'someday', letGo: true });
     expect(node(kid.id).branch).toBe(area.id);
     expect(visionUndo()).toBe(depth + 1);
     expect(_state.getUndoStack()).toHaveLength(0);
@@ -1336,12 +1336,15 @@ describe('vision', () => {
     expect(visionUndo()).toBe(0);
   });
 
-  test('set_horizon takes 3m, 12m, years, someday, none; year is bad_args naming the new values; read_vision shows horizonAt and due', async () => {
+  test('set_horizon takes 3m, 12m, someday, none; year and the retired years are bad_args; read_vision shows horizonAt and due', async () => {
     await call('open_vision', {});
     const err = await call('set_horizon', { id: 'nv1', horizon: 'year' }).catch(e => e);
     expect(err.code).toBe('bad_args');
     expect(err.message).toMatch(/3m/);
     expect(err.message).toMatch(/12m/);
+    const gone = await call('set_horizon', { id: 'nv1', horizon: 'years' }).catch(e => e);
+    expect(gone.code).toBe('bad_args');
+    expect(gone.message).not.toMatch(/years/);
     const r = await call('set_horizon', { id: 'nv1', horizon: '3m' });
     expect(r.horizon).toBe('3m');
     expect(typeof r.horizonAt).toBe('string');
@@ -1956,6 +1959,8 @@ describe('vision review (spec section 6)', () => {
   const barUp = () => _state.getElement('vision-review-bar').classList.contains('visible');
   const settleIO = () => _state.settleVisionHistory();
   const ids = r => r.pending.map(p => p.id);
+  // The app's own Keep for a due or legacy intention, which the bridge's confirm_intention refuses.
+  const keepIntention = id => sandbox.recordReviewDecision(id, 'keep');
 
   beforeEach(async () => {
     _state.setTipsSeen({ vision: true });
@@ -2032,7 +2037,7 @@ describe('vision review (spec section 6)', () => {
   test('row 3: with a walk in progress, pending drops what holds a decision, and snapshots list id, at, kind, counts', async () => {
     await inView();
     await call('start_vision_review', {});
-    await call('confirm_intention', { id: 'r1' });
+    keepIntention('r1');
     const r = await call('read_vision_review', {});
     expect(r).toMatchObject({ inProgress: true, total: 4, decided: 1 });
     expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
@@ -2044,7 +2049,7 @@ describe('vision review (spec section 6)', () => {
   test('row 3: read from a week view while a walk is in progress, nothing opened', async () => {
     await inView();
     await call('start_vision_review', {});
-    await call('confirm_intention', { id: 'r1' });
+    keepIntention('r1');
     await call('open_week', { week: WK });
     const r = await call('read_vision_review', {});
     expect(_state.getMapKind()).toBe('week');
@@ -2075,7 +2080,7 @@ describe('vision review (spec section 6)', () => {
 
   test('row 4: with one paused it resumes it, not a second walk', async () => {
     await call('start_vision_review', {});
-    await call('confirm_intention', { id: 'r1' });
+    keepIntention('r1');
     const startedId = hist().current.id;
     pauseVisionReview();
     expect(barUp()).toBe(false);
@@ -2098,19 +2103,56 @@ describe('vision review (spec section 6)', () => {
 
   test('row 5: confirm_intention stores keep, advances the bar and shows an agent toast', async () => {
     await call('start_vision_review', {});
+    keepIntention('r1');
+    keepIntention('r2');
     // The app's timers run fast here, so the toast is caught as it is shown.
     const toasts = [];
     const realToast = sandbox.showToast;
     sandbox.showToast = (text, ms, opts) => { toasts.push([text, opts]); return realToast(text, ms, opts); };
     let r;
-    try { r = await call('confirm_intention', { id: 'r1' }); } finally { sandbox.showToast = realToast; }
-    expect(hist().current.decisions).toEqual({ r1: 'keep' });
-    expect(_state.getReviewStepId()).toBe('r2');
-    expect(ids(r)).toEqual(['r2', 'r3', 'r3x']);
+    try { r = await call('confirm_intention', { id: 'r3' }); } finally { sandbox.showToast = realToast; }
+    expect(hist().current.decisions).toEqual({ r1: 'keep', r2: 'keep', r3: 'keep' });
+    expect(_state.getReviewStepId()).toBe('r3x');
+    expect(ids(r)).toEqual(['r3x']);
     expect(toasts).toHaveLength(1);
-    expect(toasts[0][0]).toContain('L r1');
+    expect(toasts[0][0]).toContain('L r3');
     expect(toasts[0][1]).toMatchObject({ agent: true });
     expect(visionUndo()).toBe(0);
+  });
+
+  test('row 5: confirm_intention refuses a due goal and a legacy year horizon, naming the tools to use; nothing is stored', async () => {
+    await call('start_vision_review', {});
+    for (const id of ['r1', 'r2']) {
+      const err = await call('confirm_intention', { id }).catch(e => e);
+      expect(err.code).toBe('wrong_type');
+      expect(err.message).toMatch(/extend_horizon, set_status achieved, set_status dropped or set_horizon/);
+    }
+    expect(hist().current.decisions).toEqual({});
+    expect(_state.getReviewStepId()).toBe('r1');
+    // The bar and the bridge read one classification.
+    expect(sandbox.reviewStepCase(node('r1'))).toBe('due');
+    expect(sandbox.reviewStepCase(node('r2'))).toBe('legacy');
+  });
+
+  test('row 4: a paused review whose remaining intentions were all closed finishes at once; the toast says so and inProgress is false', async () => {
+    await call('start_vision_review', {});
+    keepIntention('r1');
+    keepIntention('r2');
+    pauseVisionReview();
+    // Close what is left while the walk is paused (r3 let go, r3x achieved).
+    node('r3').dropped = true;
+    node('r3x').achieved = true;
+    const toasts = [];
+    const realToast = sandbox.showToast;
+    sandbox.showToast = (text, ms, opts) => { toasts.push([text, opts]); return realToast(text, ms, opts); };
+    let r;
+    try { r = await call('start_vision_review', {}); } finally { sandbox.showToast = realToast; }
+    expect(r.inProgress).toBe(false);
+    expect(hist().current).toBeNull();
+    expect(barUp()).toBe(false);
+    expect(toasts.map(x => x[0])).toEqual([sandbox.t('bridge.toast.start_vision_review_finished')]);
+    expect(toasts[0][0]).not.toBe(sandbox.t('bridge.toast.start_vision_review'));
+    expect(toasts[0][1]).toMatchObject({ agent: true });
   });
 
   test('row 5: confirming an intention the bar is not on keeps the bar where it is', async () => {
@@ -2126,7 +2168,7 @@ describe('vision review (spec section 6)', () => {
     expect(none.code).toBe('wrong_type');
     expect(none.message).toMatch(/no review is in progress/);
     await call('start_vision_review', {});
-    await call('confirm_intention', { id: 'r1' });
+    keepIntention('r1');
     await expect(codeOf(call('confirm_intention', { id: 'r1' }))).resolves.toBe('wrong_type');   // already decided
     await expect(codeOf(call('confirm_intention', { id: 'r4' }))).resolves.toBe('wrong_type');   // achieved
     await expect(codeOf(call('confirm_intention', { id: 'r5' }))).resolves.toBe('wrong_type');   // let go
@@ -2143,7 +2185,7 @@ describe('vision review (spec section 6)', () => {
 
   test('row 5 and 9: the last confirmation finishes the review in the app: snapshot, lastReviewAt, current null, the closing dialog', async () => {
     await call('start_vision_review', {});
-    for (const id of ['r1', 'r2', 'r3']) await call('confirm_intention', { id });
+    for (const id of ['r1', 'r2', 'r3']) keepIntention(id);
     expect(hist().current).not.toBeNull();
     const last = await call('confirm_intention', { id: 'r3x' });
     expect(hist().current).toBeNull();
@@ -2159,7 +2201,7 @@ describe('vision review (spec section 6)', () => {
   test('row 5: confirming while the review is paused stores the decision and does not bring the bar back', async () => {
     await call('start_vision_review', {});
     pauseVisionReview();
-    await call('confirm_intention', { id: 'r2' });
+    keepIntention('r2');
     expect(hist().current.decisions).toEqual({ r2: 'keep' });
     expect(barUp()).toBe(false);
   });
@@ -2213,7 +2255,7 @@ describe('vision review (spec section 6)', () => {
     });
 
     test('an intention already decided, closed or not walked stores nothing more', async () => {
-      await call('confirm_intention', { id: 'r1' });
+      keepIntention('r1');
       await call('rename_task', { id: 'r1', label: 'Again' });               // already decided
       expect(hist().current.decisions).toEqual({ r1: 'keep' });
       await call('set_status', { id: 'r5', status: 'undone' });              // taken back: opens, but not walked
@@ -2236,7 +2278,7 @@ describe('vision review (spec section 6)', () => {
     });
 
     test('the write that answers the last pending intention finishes the review', async () => {
-      for (const id of ['r1', 'r2', 'r3']) await call('confirm_intention', { id });
+      for (const id of ['r1', 'r2', 'r3']) keepIntention(id);
       await call('set_status', { id: 'r3x', status: 'dropped' });
       expect(hist().current).toBeNull();
       expect(hist().snapshots.map(sn => sn.kind)).toEqual(['before-first-review', 'review']);
@@ -2293,7 +2335,7 @@ describe('vision review (spec section 6)', () => {
   describe('row 8: zenit://vision/snapshot/{id}', () => {
     async function takeOne() {
       await call('start_vision_review', {});
-      for (const id of ['r1', 'r2', 'r3', 'r3x']) await call('confirm_intention', { id });
+      for (const id of ['r1', 'r2', 'r3', 'r3x']) keepIntention(id);
       return hist().snapshots;
     }
 
@@ -2349,7 +2391,7 @@ describe('vision review (spec section 6)', () => {
       await saveVisionHistory(structuredClone(hist()));            // same content: silent
       await settleIO();
       expect(events()).toBe(afterStart);
-      await call('confirm_intention', { id: 'r1' });
+      keepIntention('r1');
       await settleIO();
       expect(events()).toBe(afterStart + 1);
     });

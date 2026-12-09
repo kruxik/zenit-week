@@ -55,7 +55,7 @@ Nodes carry the week's node shape with the fields below. Everything not listed h
 | 3 | `comments` | As on a week. The same grammar, the same editor, the same `tokenizeComment`. On the Vision it is the body of the node, not a side note. |
 | 4 | `dropped`, `droppedAt` | **Let go.** An intention the user has consciously given up without erasing it. Reuses the Dropped mechanism whole: cascade, `syncStatusUp`, the 45% opacity, the slash and the badge. The context menu and the toast call it *Let go* (section 5). |
 | 4a | `achieved`, `achievedAt` | **Achieved** (added 2026-11-15). A goal the user has reached. Only on an intention with a horizon, its own or inherited (`canBeAchieved`): that is what tells a goal from a habit or a vision, which never end. Exclusive with `dropped` at every write site (`markAchieved` clears Let go, `markDropped` clears Achieved; a stored node carrying both keeps Let go). Never cascades and never rolls up: a goal is reached when the user says so. `rollUpOutcome` does not let go of an achieved parent when its last sub-step is let go. Content (`touchNode`). |
-| 5 | `horizon` | New, optional. One of `3m`, `12m`, `years`, `someday`, or absent; the old `year` is still read (a goal, filtered under `12m`) but never written. Any other string is kept as stored and read as no horizon. A time tag, not a status. Rendered as a badge icon (section 4.3a, row 5); a sub-intention without its own inherits its parent's for filtering. |
+| 5 | `horizon` | New, optional. One of `3m`, `12m`, `someday`, or absent; the old `year` is still read (a goal, filtered under `12m`) but never written. The retired `years` ("In a few years") is converted to `someday` on load by `stripVisionNode`, with no `_ts` bump so every device converges alone. Any other string is kept as stored and read as no horizon. A time tag, not a status. Rendered as a badge icon (section 4.3a, row 5); a sub-intention without its own inherits its parent's for filtering. |
 | 5a | `horizonAt` | Optional ISO timestamp of the moment the horizon was set (`applyHorizon`); deleted with the horizon, never invented by a validator. `3m` and `12m` are windows of 92 and 365 days from it; a goal whose own window has passed is due (`isHorizonDue`) and wears a clock. See `docs/specs/vision-review.md` section 2. |
 | 6 | `collapsed` | New, optional, layout only (`touchLayout`, section 3.5). Children are not drawn; the node carries a count badge. |
 | 7 | `offX`, `offY`, `side`, `_ts`, `_posTs` | As on a week. `mergeWeekData` handles them unchanged. |
@@ -192,15 +192,15 @@ Help gets a `V` row in the views section and one short section *Vision* (what it
 
 ### 4.3a Horizon filter
 
-The Vision's counterpart of the Mindmap's day filter (added 2026-11-08). The level row carries a `Horizon` cell (`#horizon-filter-btn`) in the slot the day cell leaves on the Vision, opening the same menu (`#day-filter-menu`, built by `openFilterMenu`): Within 3 months, Within a year, In a few years, Someday, then No horizon. Hotkeys **`1`-`5`** in that order, on the Vision only, not while a node is hovered or while typing; the same key again clears.
+The Vision's counterpart of the Mindmap's day filter (added 2026-11-08). The level row carries a `Horizon` cell (`#horizon-filter-btn`) in the slot the day cell leaves on the Vision, opening the same menu (`#day-filter-menu`, built by `openFilterMenu`): Within 3 months, Within a year, Someday, then No horizon. Hotkeys **`1`-`4`** in that order, on the Vision only, not while a node is hovered or while typing; the same key again clears.
 
 | # | Rule | Behaviour |
 |---|---|---|
-| 1 | State | `activeHorizonFilter` (`null`, `3m`, `12m`, `years`, `someday`, `none`), separate from `activeDayFilter`, so neither clears the other. Not persisted, like the day filter. |
+| 1 | State | `activeHorizonFilter` (`null`, `3m`, `12m`, `someday`, `none`), separate from `activeDayFilter`, so neither clears the other. Not persisted, like the day filter. |
 | 2 | Matching | `horizonFilterMatchSet`, returned by `dayFilterMatchSet` while the Vision is in view, so layout and Pebbles read one set. An intention matches on its effective horizon: its own, else its nearest ancestor's (`effectiveHorizon`). `none` is no effective horizon; a legacy `year` shows under `12m`. A node stays when it or a descendant matches, so its branch stays. |
 | 3 | New nodes | An intention added from the map while the filter shows a horizon takes it, unless it already inherits it (the day filter's stamp). Anything the filter cannot place (a branch, an agent add, a node under `none`) rides along in `_dayFilterFresh` until the filter changes. |
 | 4 | Clearing | The Vision tab's reset, Esc and the home reset clear it with the day filter and the view level. The button face shows `∅` at rest and the horizon's icon when on, lit, like the day cell. |
-| 5 | Icons | One icon per horizon, the same in the context menu, the filter menu, the filter button and the node badge: Within 3 months `calendar-bolt`, Within a year `calendar-event`, In a few years `calendar-stats`, Someday `calendar-down`, No horizon `calendar-question`. On the map the horizon is a right-hand badge (`visionHorizonIcon`), never text on the label; a sub-intention that inherits its horizon wears none. A legacy `year` wears `calendar-bolt` and the question mark beside it (`visionLegacyMark`); a due goal wears a small `clock` in the muted colour next to its horizon badge (`visionDueIcon`). |
+| 5 | Icons | One icon per horizon, the same in the context menu, the filter menu, the filter button and the node badge: Within 3 months `calendar-bolt`, Within a year `calendar-event`, Someday `calendar-down`, No horizon `calendar-question`. On the map the horizon is a right-hand badge (`visionHorizonIcon`), never text on the label; a sub-intention that inherits its horizon wears none. An intention never wears more than one time badge: a legacy `year` wears only the question mark, and a due goal wears a small `clock` in the muted colour instead of its calendar (`visionDueIcon`; `visionHorizonIcon` yields nothing then). |
 
 ### 4.4 Esc walk
 
@@ -218,7 +218,7 @@ Gating runs on `mapRecord.kind`, before the node-type rules, the way `agendaEntr
 | 2 | `ctx-rename` | branch, activity | as today |
 | 3 | `ctx-comment` | activity | as today |
 | 4 | `ctx-prio-*` | activity | as today |
-| 5 | `ctx-horizon-3m` / `-12m` / `-years` / `-someday` / `-none` | activity, current value hidden (a legacy `year` is offered all five) | Within 3 months / Do 3 měsíců · Within a year / Do roka · In a few years / Za pár let · Someday / Jednoho dne · No horizon / Bez horizontu |
+| 5 | `ctx-horizon-3m` / `-12m` / `-someday` / `-none` | activity, current value hidden (a legacy `year` is offered all four) | Within 3 months / Do 3 měsíců · Within a year / Do roka · Someday / Jednoho dne · No horizon / Bez horizontu |
 | 6 | `ctx-dropped` | open activity | **Let go** / **Nechat být** (the same element, relabelled through `t()` when `mapRecord.kind === 'vision'`) |
 | 6a | `ctx-achieved` | open activity with a horizon (own or inherited) | **Achieved** / **Dosaženo**; hidden on every week menu |
 | 7 | `ctx-undone` | let-go or achieved activity | **Take back** / **Vzít zpět** (same element, same relabel rule); on an achieved node it clears the achievement only (`unachieved`), never the sub-steps |
@@ -237,7 +237,7 @@ Toasts: *Let go* / *Taken back* replace *Dropped* / *Undone* when the record is 
 
 ### i18n keys
 
-`view.vision`, `vision.center`, `menu.letGo`, `menu.takeBack`, `menu.horizon.3m`, `menu.horizon.12m`, `menu.horizon.years`, `menu.horizon.someday`, `menu.horizon.none`, `menu.collapse`, `menu.expand`, `menu.focusBranch`, `toast.horizonExtended`, `toast.letGo`, `toast.takenBack`, `menu.achieved`, `toast.achieved`, `vision.achievedOn`, `vision.nextStep.*`, `help.visionView`, `help.vision.*` (section rows). Both languages, no key without both.
+`view.vision`, `vision.center`, `menu.letGo`, `menu.takeBack`, `menu.horizon.3m`, `menu.horizon.12m`, `menu.horizon.someday`, `menu.horizon.none`, `menu.collapse`, `menu.expand`, `menu.focusBranch`, `toast.horizonExtended`, `toast.letGo`, `toast.takenBack`, `menu.achieved`, `toast.achieved`, `vision.achievedOn`, `vision.nextStep.*`, `help.visionView`, `help.vision.*` (section rows). Both languages, no key without both.
 
 ---
 
@@ -262,7 +262,7 @@ The bridge spec (`docs/specs/agent-bridge.md`, section 8) gains one resource and
 | 3 | `add_task` | On a vision branch id (the page resolves which record the branch belongs to): creates an intention. `days` or an `Nx` label with a vision branch is refused with `bad_args`, message naming the Vision. Requires the Vision in view, else `not_in_view` with the hint to call `open_vision`. |
 | 4 | `rename_task`, `set_priority`, `set_comment`, `delete_task` | Work on a vision node id when the Vision is in view; `not_in_view` otherwise. Rename is literal (no label magic). |
 | 5 | `set_status` | On a vision node accepts `dropped` (let go), `achieved` (a goal reached) and `undone` (take back either) only; `done`, `unplanned`, `planned` return `wrong_type` with the message that the Vision has no done. `achieved` on an intention without a horizon (own or inherited) returns `wrong_type` naming the horizon and `set_horizon`; on a week it returns `wrong_type`. Achieved on an achieved node is a no-op. |
-| 6 | `set_horizon` (new) | `id`, `horizon` in `3m, 12m, years, someday, none` (`year` answers `bad_args`). Same no-op rule as `set_priority`. |
+| 6 | `set_horizon` (new) | `id`, `horizon` in `3m, 12m, someday, none` (`year` answers `bad_args`). Same no-op rule as `set_priority`. |
 | 7 | `set_days`, `tick_task`, `set_reusable`, `send_to_date`, `transfer_*` | `wrong_type` on a vision node or while the Vision is in view. |
 | 8 | `undo` / `redo` | Act on the stack pair of the record in view (section 3.3). The result names the record. |
 | 9 | `add_branch` | Adds to the record in view. |

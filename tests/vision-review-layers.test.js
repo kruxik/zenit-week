@@ -10,7 +10,7 @@ const z = name => Number(new RegExp('--' + name + ':\\s*(\\d+)').exec(html)[1]);
 
 describe('the review bar layer', () => {
   it('sits on a root z-index variable below the full-height panels', () => {
-    const rule = /#vision-review-bar \{ z-index: var\(--(z-[a-z-]+)\); \}/.exec(html);
+    const rule = /#vision-review-bar \{\s*z-index: var\(--(z-[a-z-]+)\);/.exec(html);
     expect(rule).not.toBeNull();
     expect(z(rule[1])).toBeLessThan(z('z-panel'));
   });

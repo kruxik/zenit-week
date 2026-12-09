@@ -48,11 +48,10 @@ Nothing brings the user back to the Vision today, and a vision nobody looks at f
 |---|---|---|---|---|
 | 1 | `3m` | Within 3 months / Do 3 měsíců | 92 days | `calendar-bolt` (the one "This year" wears today) |
 | 2 | `12m` | Within a year / Do roka | 365 days | a new sprite icon, `calendar-event` |
-| 3 | `years` | In a few years / Za pár let | none | unchanged |
-| 4 | `someday` | Someday / Jednoho dne | none | unchanged |
-| 5 | `year` (legacy) | This year / Letos | none | `calendar-bolt` with the legacy treatment of section 2.3 |
+| 3 | `someday` | Someday / Jednoho dne | none | unchanged |
+| 4 | `year` (legacy) | This year / Letos | none | `calendar-bolt` with the legacy treatment of section 2.3 |
 
-`VISION_HORIZONS` holds the four current values. `year` is readable and never writable: no menu item, no bridge value and no filter cell sets it.
+`VISION_HORIZONS` holds the three current values. `years` ("In a few years") is retired: `stripVisionNode` converts a stored one to `someday` on every load and merge, with no `_ts` bump, so each device reaches the same record without a write and an old build's `years` never out-stamps a newer edit; `horizonAt` is left as stored. Any other unknown string is still kept (C2). `year` is readable and never writable: no menu item, no bridge value and no filter cell sets it.
 
 ### 2.2 The stamp
 
@@ -88,8 +87,8 @@ A due goal wears one more right-hand badge, a small clock in the muted colour, n
 
 | # | Site | Change |
 |---|---|---|
-| 1 | Horizon filter menu and order | Within 3 months, Within a year, In a few years, Someday, No horizon, then None. Hotkeys `1` to `5` in that order on the Vision only, with the existing rules (not while typing, not while a node is hovered, the same key again clears). `5` is free on the Vision: day digits are inert there. |
-| 2 | Context menu | `ctx-horizon-3m`, `ctx-horizon-12m`, `-years`, `-someday`, `-none`; `ctx-horizon-year` is removed. The current value stays hidden. |
+| 1 | Horizon filter menu and order | Within 3 months, Within a year, Someday, then No horizon. Hotkeys `1` to `4` in that order on the Vision only, with the existing rules (not while typing, not while a node is hovered, the same key again clears). Day digits are inert there. |
+| 2 | Context menu | `ctx-horizon-3m`, `ctx-horizon-12m`, `-someday`, `-none`; `ctx-horizon-year` is removed. The current value stays hidden. |
 | 3 | New intention under a filter | Takes the filter's horizon as today, with `horizonAt` (H1). |
 
 ### 2.6 Compatibility - read before building
@@ -224,11 +223,11 @@ The app holds the state; the bridge is a thin layer; the agent adds conversation
 
 | # | Surface | Change |
 |---|---|---|
-| 1 | `set_horizon` | Enum `3m`, `12m`, `years`, `someday`, `none`. `year` answers `bad_args` naming the two new values. |
+| 1 | `set_horizon` | Enum `3m`, `12m`, `someday`, `none`. `year` answers `bad_args` naming the two new values. |
 | 2 | `projectIntention` | `horizon` returns the stored value, `year` included; gains `horizonAt` and `due` (boolean, H3). |
 | 3 | `zenit://vision/review` (new resource, wire call `read_vision_review`, in `READ_TOOLS`) | `{ lastReviewAt, due, inProgress, total, decided, pending: [{ id, label, branch, reason }], snapshots: [{ id, at, kind, counts }] }`. `pending` lists what the walk-through would still ask, in its order, whether or not one is in progress. `reason` is `due`, `legacy-horizon`, `starving` (with the link spec present) or `open`. |
 | 4 | `start_vision_review` (new) | Opens the Vision and starts or resumes the walk-through, exactly as the menu item does. Returns the resource of row 3. |
-| 5 | `confirm_intention` (new) | `id`. Stores `keep` for that intention in the walk-through in progress and advances the bar if it was on it. `wrong_type` when no walk-through is in progress or the node is not an open intention. |
+| 5 | `confirm_intention` (new) | `id`. Stores `keep` for that intention in the walk-through in progress and advances the bar if it was on it. `wrong_type` when no walk-through is in progress, the node is not an open intention, or its step is not the plain keep question (a due goal or a legacy `year` horizon, by `reviewStepCase`, the bar's own classification): the agent asks the user and uses `extend_horizon`, `set_status` or `set_horizon`. |
 | 6 | Existing writes during a walk-through | `set_status dropped`, `set_status achieved`, `rename_task`, `set_horizon` on an intention that is still pending store the matching decision (`letgo`, `achieved`, `edit`, `horizon`) and advance the bar. Outside a walk-through they behave as today. |
 | 7 | `extend_horizon` (new) | `id`. Restamps a due goal (H6). In a walk-through it stores `extend`. `wrong_type` on a node with no `3m` or `12m` horizon of its own. |
 | 8 | `zenit://vision/snapshot/{id}` (new resource) | The snapshot projected like `zenit://vision`, with `at` and `kind`. |

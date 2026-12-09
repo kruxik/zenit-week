@@ -111,6 +111,22 @@ describe('none and dangling ids', () => {
     expect(created('work', 'Run').vision).toBeUndefined();
   });
 
+  it('a let-go or achieved intention is not offered again; the task stays unlinked', async () => {
+    _setVisionLookup({ nodes: [vnode('vb', 'branch'),
+      { ...vnode('v1'), dropped: true }, { ...vnode('v2'), achieved: true }, vnode('v3')] });
+    await seedWeek('2026-19', [
+      act('a', 'work', { label: 'Run', vision: 'v1' }),
+      act('b', 'work', { label: 'Read', vision: 'v2' }),
+      act('c', 'work', { label: 'Write', vision: 'v3' }),
+    ]);
+    await buildNameMemory();
+    expect(rememberedVisionLink('Run')).toBeNull();
+    expect(rememberedVisionLink('Read')).toBeNull();
+    expect(rememberedVisionLink('Write')).toBe('v3');
+    expect(created('work', 'Run').vision).toBeUndefined();
+    expect(created('work', 'Read').vision).toBeUndefined();
+  });
+
   it('a vision branch is not a target, and an unloaded vision gives nothing', async () => {
     await seedWeek('2026-19', [act('a', 'work', { label: 'Run', vision: 'vb' })]);
     await buildNameMemory();

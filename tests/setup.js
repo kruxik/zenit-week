@@ -877,6 +877,7 @@ export const {
   recordReviewDecision,
   pauseVisionReview,
   finishVisionReview,
+  visionReviewCounts,
   discardVisionReview,
   visionReviewMenuState,
   visionDotReason,
@@ -920,7 +921,6 @@ export const {
   horizonFilterKey,
   horizonFilterMatchSet,
   visionHorizonIcon,
-  visionLegacyMark,
   visionDueIcon,
   weekAnchorIcon,
   addIntentionToWeek,
@@ -1101,6 +1101,7 @@ export const {
   applyRemoteMerge,
   // Drag & drop
   handleNodeDrop,
+  rebindNode,
   // Transfers
   transferUnfinished,
   moveNodeToWeek,

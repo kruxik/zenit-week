@@ -38,7 +38,7 @@ describe('seedVisionFromWeek with a playground week', () => {
     expect(list.every(n => n._demo === true)).toBe(true);
     const half = list.find(n => n.label === 'Strong and healthy\nfor decades');
     expect(colorFrom[half.parent]).toBe('me');
-    expect(half.horizon).toBe('years');
+    expect(half.horizon).toBe('someday');
     expect(half.comments).toBeTruthy();
     const step = list.find(n => n.label === '50 pushups in a row');
     expect(step.parent).toBe(half.id);
@@ -50,7 +50,7 @@ describe('seedVisionFromWeek with a playground week', () => {
   it('shows every Vision feature: horizons, priority, a reason, a collapsed and a let-go intention', () => {
     const { record } = seedVisionFromWeek(playgroundWeek());
     const list = intentions(record);
-    expect(new Set(list.map(n => n.horizon ?? 'none'))).toEqual(new Set(['3m', '12m', 'years', 'someday', 'none']));
+    expect(new Set(list.map(n => n.horizon ?? 'none'))).toEqual(new Set(['3m', '12m', 'someday', 'none']));
     expect(list.some(n => n.priority === 'critical')).toBe(true);
     // Priority passes down to the steps, as from the menu.
     const team = list.find(n => n.label === 'A team that runs without me');
@@ -115,7 +115,7 @@ describe('Vision tips', () => {
   it('registers the first-open and horizon-filter tips, anchored to controls', () => {
     const HINTS = _state.getHints();
     expect(HINTS.vision.textKey).toBe('tips.vision');
-    expect(HINTS.horizonfilter.keys.map(k => k.k)).toEqual(['1', '2', '3', '4', '5']);
+    expect(HINTS.horizonfilter.keys.map(k => k.k)).toEqual(['1', '2', '3', '4']);
     expect(HINTS.vision.matches).toBeUndefined();
     expect(HINTS.horizonfilter.matches).toBeUndefined();
   });

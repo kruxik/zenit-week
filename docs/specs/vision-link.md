@@ -250,7 +250,7 @@ Manual, in the browser: link an anchor, add a sub-task, mark it done, open the V
 | 2 | Write the vision record from a week action, or a week from a Vision action other than *Add to week*, which first leaves the Vision. |
 | 3 | Store any derived number (`done4w`, starving) in a record. |
 | 4 | Mark, warn about or count against the user a task that has no link. |
-| 5 | Show any part of this feature to a user with no links: no mark, no line, no Stats block. |
+| 5 | Show any part of this feature to a user with no links: no mark, no line, no Stats block. A vision with no activity reads no week at all (a link resolves only to an activity); with activities the weeks are read, since a link may have arrived by merge, import or the bridge. |
 | 6 | Add a hotkey letter, a new toolbar, a new node type or a second renderer. |
 | 7 | Use `innerHTML` with a label, or a browser-native dialog. |
 | 8 | Push, merge to `main`, release or publish the MCP package. |

@@ -137,6 +137,47 @@ describe('the shared leaf test', () => {
   });
 });
 
+describe('no activity in the vision, no week read', () => {
+  let realLoad;
+  beforeEach(() => { realLoad = _state.loadWeekIDB; });
+  afterEach(() => { _state.setLoadWeekIDB(realLoad); });
+  const countReads = () => {
+    const reads = [];
+    _state.setLoadWeekIDB(wk => { reads.push(wk); return Promise.resolve(null); });
+    return reads;
+  };
+
+  it('a vision with branches only reads no week and answers as the full pass would: no link, no entry marks', async () => {
+    await seed();
+    vision.nodes = vision.nodes.filter(n => n.type !== 'activity');
+    _setVisionLookup(vision);
+    const reads = countReads();
+    const r = await computeVisionServing(NOW);
+    expect(reads).toEqual([]);
+    expect(r.anyLink).toBe(false);
+    expect(r.anchorWeek).toBe(W[0]);
+    expect([...r.byId.values()].some(e => e.done4w || e.rollup4w || e.lastServedWeek || e.starving || e.direct)).toBe(false);
+  });
+
+  it('a vision with an intention reads the weeks even when none is linked (a link may have arrived)', async () => {
+    const reads = countReads();
+    const r = await computeVisionServing(NOW);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(r.anyLink).toBe(false);
+  });
+
+  it('an intention arriving later (merge, import, bridge) is computed for real', async () => {
+    await seed();
+    const full = vision.nodes;
+    vision.nodes = full.filter(n => n.type !== 'activity');
+    _setVisionLookup(vision);
+    expect((await computeVisionServing(NOW)).anyLink).toBe(false);
+    vision.nodes = full;
+    _setVisionLookup(vision);
+    expect((await computeVisionServing(NOW)).anyLink).toBe(true);
+  });
+});
+
 describe('numbers over the four-week fixture', () => {
   it('done4w, rollup4w and lastServedWeek, with a missing week counting as empty', async () => {
     await seed();
@@ -391,10 +432,10 @@ describe('review round 1', () => {
 
   it('the width measure counts the mark and the line the drawing draws, through the same helpers', () => {
     const s = src();
-    expect(s).toMatch(/visionAchieved\(node\), visionStarvingIcon\(node\), visionHorizonIcon\(node\), visionLegacyMark\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
+    expect(s).toMatch(/visionAchieved\(node\), visionStarvingIcon\(node\), visionHorizonIcon\(node\), visionDueIcon\(node\), weekAnchorIcon\(node\)\]\.filter\(Boolean\)\.length/);
     expect(s).toMatch(/const servingLine = servingLineFor\(node\);\s+if \(servingLine\) label = `\$\{label\}\\n\$\{servingLine\}`;/);
     expect(s).toMatch(/const starvingIcon\s*=\s*!isCenter \? visionStarvingIcon\(node\) : null;/);
-    expect(s).toMatch(/horizonIcon,\s+legacyMark,\s+dueIcon,\s+starvingIcon,\s+anchorIcon,/);
+    expect(s).toMatch(/horizonIcon,\s+dueIcon,\s+starvingIcon,\s+anchorIcon,/);
   });
 
   it('the node is taller with a serving line than without (criterion 5: unchanged with no link)', async () => {

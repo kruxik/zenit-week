@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   _state, openDB, saveWeekIDB, saveValueIDB, loadValueIDB, switchView, setStatus, undo, showContextMenu,
   emptyVisionHistory, loadVisionHistory, forgetVisionHistory, mergeRemoteVisionHistory, saveVisionHistory,
   visionReviewOrder, visionReviewPending, takeVisionSnapshot, startVisionReview, recordReviewDecision,
   pauseVisionReview, discardVisionReview, visionReviewMenuState, showNextStepNudge, commitEdit, cancelEdit,
-  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory, mergeRemoteVision, finishVisionReview, focusBranch, clearBranchFocus,
+  visionHistoryReady, deleteNode, setLanguage, mergeVisionHistory, mergeRemoteVision, finishVisionReview, focusBranch, clearBranchFocus, visionReviewCounts,
 } from './setup.js';
 
 // The walk-through (spec docs/specs/vision-review.md, 3.2 to 3.4 and 4): the
@@ -26,6 +28,10 @@ const press = key => _state.triggerKeydown({
 });
 const el = id => _state.getElement(id);
 const click = target => { for (const fn of target._listeners.click || []) fn({}); };
+const summaryBox = () => el('app-confirm-body').children[0];
+const summaryRows = () => summaryBox().children.filter(c => c.className.includes('review-summary-row'));
+const summaryHeading = () => summaryBox().children.find(c => c.className === 'review-summary-heading');
+const summaryItems = () => summaryBox().children.find(c => c.className === 'review-summary-list').children.map(li => li.textContent);
 const buttons = () => el('vision-review-actions').children;
 const clickButton = text => click(buttons().find(b => b.textContent === text));
 const settle = () => _state.settleVisionHistory();
@@ -591,11 +597,10 @@ describe('finishing', () => {
     expect(_state.getReviewBarOn()).toBe(false);
     expect(el('vision-review-bar').classList.contains('visible')).toBe(false);
     expect(confirmOpen()).toBe(true);
-    const body = el('app-confirm-body').textContent;
-    expect(body).toContain('Kept: 3');
-    expect(body).toContain('Edited: 1');
-    expect(body).toContain('Let go: 1');
-    expect(body).not.toContain('Extended');
+    const summary = summaryRows().map(r => r.children.map(c => c.textContent));
+    expect(summary).toEqual([['Kept', '3'], ['Edited', '1'], ['Let go', '1'], ['Achieved', '0']]);
+    expect(summaryRows()[3].className).toContain('review-summary-zero');
+    expect(JSON.stringify(summary)).not.toContain('Extended');
     expect(el('app-confirm-cancel').hidden).toBe(true);
     expect(el('app-confirm-ok').textContent).toBe('Done');
   });
@@ -610,11 +615,11 @@ describe('finishing', () => {
     await saveVisionHistory(hist({ lastReviewAt: ISO(Date.now() - 30 * DAY) }));
     startVisionReview();
     await walkAll();
-    const body = el('app-confirm-body').textContent;
-    expect(body).toContain('Goals achieved since the last review:');
-    expect(body).toContain('- <b>Fresh</b>');
-    expect(body).toContain('- L a2'); // two days ago
-    expect(body).not.toContain('Long ago');
+    expect(summaryHeading().textContent).toBe('Goals achieved since the last review');
+    const items = summaryItems();
+    expect(items).toContain('<b>Fresh</b>');
+    expect(items).toContain('L a2'); // two days ago
+    expect(items).not.toContain('Long ago');
   });
 
   it('the first review lists every achieved goal', async () => {
@@ -624,7 +629,7 @@ describe('finishing', () => {
     await openVision(rec);
     startVisionReview();
     await walkAll();
-    expect(el('app-confirm-body').textContent).toContain('- Long ago');
+    expect(summaryItems()).toContain('Long ago');
   });
 
   it('a second review keeps no before-first snapshot and adds one of its own', async () => {
@@ -965,7 +970,7 @@ describe('review findings, round two', () => {
     startVisionReview();
     expect(buttons().map(b => b.textContent)).toContain('Keep');
     setLanguage('cs');
-    expect(buttons().map(b => b.textContent)).toContain('Ponechat');
+    expect(buttons().map(b => b.textContent)).toContain('Platí');
     setLanguage('en');
   });
 
@@ -1151,5 +1156,33 @@ describe('review findings, round three', () => {
     prevented.length = 0;
     _state.triggerKeydown(ev(true));
     expect(prevented).toEqual([true]);
+  });
+});
+
+describe('the closing summary counts the last decision', () => {
+  const rec = nodes => ({ nodes: [vb('nvb1', nodes.map(n => n.id)), ...nodes], tombstones: [], crdtVersion: 1 });
+
+  it('a Keep that was let go or achieved from the menu afterwards counts as that', () => {
+    const record = rec([act('k', 'nvb1', { dropped: true }), act('m', 'nvb1', { achieved: true }), act('o', 'nvb1')]);
+    const counts = visionReviewCounts({ k: 'keep', m: 'edit', o: 'keep' }, record);
+    expect(counts).toMatchObject({ kept: 1, edited: 0, letGo: 1, achieved: 1 });
+  });
+
+  it('a child a parent let go cascaded over keeps its own answer', () => {
+    const record = rec([act('p', 'nvb1', { dropped: true, children: ['c'] }), act('c', 'p', { dropped: true })]);
+    expect(visionReviewCounts({ p: 'keep', c: 'keep' }, record)).toMatchObject({ kept: 1, letGo: 1 });
+  });
+
+  it('without a record the stored words are counted as they are', () => {
+    expect(visionReviewCounts({ a: 'keep', b: 'letgo' })).toMatchObject({ kept: 1, letGo: 1 });
+  });
+});
+
+describe('the bar X', () => {
+  it('calls pauseVisionReview with no argument, never the click event', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../zenit-week.html'), 'utf8');
+    expect(src).not.toMatch(/'vision-review-close'\)\.addEventListener\('click', pauseVisionReview\)/);
+    expect(src).toMatch(/'vision-review-close'\)\.addEventListener\('click', \(\) => pauseVisionReview\(\)\)/);
+    expect(src.match(/^\s*#vision-review-bar \{/gm)).toHaveLength(1);
   });
 });
