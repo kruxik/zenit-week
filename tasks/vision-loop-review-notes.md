@@ -12,14 +12,14 @@ Notes taken while the owner walks through the 16 items of `feature/vision-loop`.
 
 ## Reading notes
 
-- Note 1: the owner said "the menu"; taken to mean the picker dialog with the indented vision list, not the context menu itself. Confirm before redesigning.
-- Note 2: not investigated yet. Unverified guess to start from: the horizon badge, the overdue clock of a goal past its window (item 7), an inherited horizon and the starving hourglass (item 5) may be drawn side by side in one badge row.
-- Note 4: not decided yet what happens to nodes that already hold `years` (the owner's own vision, other devices, the bridge's `set_horizon`, the filter and its `1`-`5` hotkeys). Ask before building; `year` is the existing precedent for a value that is read and never written.
+- Note 1: CONFIRMED 2026-12-09: the picker dialog with the indented vision list, not the context menu. Redesign the dialog so the area / intention hierarchy has a real visual treatment.
+- Note 2: INVESTIGATED 2026-12-09 in Zenit Dev: today only the legacy `year` intention ("Run a marathon") wears two calendars, the `year` bolt plus the `calendar-question` of `visionLegacyMark`; a due goal adds `#icon-clock` beside its calendar (`visionDueIcon`). Every other intention wears one badge. DECIDED: always one time badge: a legacy `year` wears only the question mark; a due goal wears the clock instead of its calendar. Earlier text: not investigated yet. Unverified guess to start from: the horizon badge, the overdue clock of a goal past its window (item 7), an inherited horizon and the starving hourglass (item 5) may be drawn side by side in one badge row.
+- Note 4: DECIDED 2026-12-09: on load, `years` is silently converted to `someday` (no read-only legacy value as with `year`); the menu, the filter (its keys shrink to `1`-`4`), the bridge's `set_horizon` and the seed drop `years`. Earlier text: not decided yet what happens to nodes that already hold `years` (the owner's own vision, other devices, the bridge's `set_horizon`, the filter and its `1`-`5` hotkeys). Ask before building; `year` is the existing precedent for a value that is read and never written.
 - Note 5: not investigated yet. Unverified guess for the button: it may simply wear `.commit`, the one filled button of a dialog; check whether the fill colour and the rest of its styling match the other dialogs before changing anything.
 
 ## Progress
 
-Walk-through of the 16 items, stopped on 2026-12-03.
+Walk-through of the 16 items, resumed on 2026-12-09.
 
 | # | Item | State |
 |---|---|---|
@@ -31,13 +31,27 @@ Walk-through of the 16 items, stopped on 2026-12-03.
 | 6 | Add to week, Stats block | walked, note 3 |
 | 7 | Rolling horizons | walked, note 4 |
 | 8 | The `vision-history` record | walked |
-| 9 | The quarterly walk-through | walked, note 5; the owner did not say whether all 9 check points were covered |
-| 10 | The dot on the Vision button | next |
-| 11 | The vision record keeps unknown fields | to do |
-| 12 | Bridge: links | to do |
-| 13 | Bridge: review | to do |
-| 14 | Whole-branch review fixes, two rounds | to do |
-| 15 | The `vision_activity` test fix | to do |
-| 16 | Specs, plans and the hand-over | to do |
+| 9 | The quarterly walk-through | walked, note 5; all 9 check points covered (confirmed 2026-12-09) |
+| 10 | The dot on the Vision button | walked (all three states; start view on the Vision hides the unopened dot by design, owner agreed 2026-12-09) |
+| 11 | The vision record keeps unknown fields | walked; decided 2026-12-09: `1d2df2a` ships with the whole branch (release planned this week; the Vision is already public since v2026.12.01 with the stripping code); the schedule link loss on old devices is accepted |
+| 12 | Bridge: links | walked live through the dev MCP server on 2026-12-09: add_task with a link, inheritance, set_vision_link none / same value / clear, four refusals, vision_activity (weeks bound, leaf only), served refreshed; test task deleted |
+| 13 | Bridge: review | walked live on 2026-12-09: refusals without a review, start, confirm (out of order), extend (and its refusal on `years`), let go and achieved recorded as answers, re-confirm refused, start again continues, snapshot read; review left in progress for the owner to discard in the app |
+| 14 | Whole-branch review fixes, two rounds | walked 2026-12-09: full suite green (2834); in the browser a step under a collapsed area opens it, the comment panel covers the bar, pausing fits the map, the link picker works from the keyboard, Czech says Operativa; Stats legend seen in item 6; the update banner and the doubled starving hint by tests only |
+| 15 | The `vision_activity` test fix | walked (tests only) |
+| 16 | Specs, plans and the hand-over | walked; fix list below |
 
-Resume at item 10.
+Walk-through finished on 2026-12-09 (15 by tests; 16 became the fix list below). All questions answered. Next: implement notes 1-5 and the fix list. After the review, point `zenit-week-dev` back to `/home/krux/Work/zenit-week/mcp/server.js`.
+
+## Fix list from item 16 (decided 2026-12-09, to be implemented at the end)
+
+Owner's decisions on the hand-over's open findings (`tasks/vision-loop-handover.md` section 4.2), asked one at a time.
+
+| # | Hand-over ref | Problem | Decision |
+|---|---|---|---|
+| 1 | 4.2 row 1 | Moving a sub-task inside a week (drag, `move_task`) under an unlinked parent silently makes it operations; moving it to another week keeps the link. | Fix: a move inside a week keeps the effective link, as a move between weeks does. |
+| 2 | 4.2 row 2 | Name memory links a new task to an intention that was let go or achieved (e.g. "Run 10 km" relinked to a let-go "Run a marathon"). | Fix: name memory skips a let-go or achieved intention; the task stays unlinked. |
+| 3 | 4.2 row 3 | Switching to the Vision (and boot, the default start view) waits for the serving computation (up to 12 IndexedDB week reads), also for a user with no links; never measured. | Measure in a browser on this machine (kruxpc), accepting that the number depends on the hardware. If it is noticeable (around 100 ms or more here), draw the Vision at once and fill the serving in when it is ready. A user with no links computes nothing. |
+| 4 | 4.2 row 9 | `confirm_intention` stores keep for a due goal or a legacy `year` intention, so the walk never asks Extend / Achieved / which horizon. | Fix: `confirm_intention` refuses such an intention with an explaining error, so the agent asks the user and uses `extend_horizon`, `set_status achieved` or `set_horizon`. |
+| 5 | 4.2 row 17 | Starting a paused review whose remaining intentions were all closed meanwhile finishes it at once, yet the agent toast says "Started". | Fix: the toast says the review finished in that case. |
+| 6 | 4.2 row 14 | Czech review bar shows "Nechat být" (let go) beside "Ponechat" (keep): they read alike and mean the opposite. | Fix: Czech `review.keep` becomes "Platí"; "Nechat být" stays (menu, Help, tips use it). |
+| 7 | 4.2 row 19 | `pauseVisionReview` registered directly as the X click handler (its options argument receives the event); two consecutive `#vision-review-bar` CSS rules; a parent answered Keep and then let go from its menu still counts as kept in the closing summary. | Fix all three; the summary counts the last decision. |
