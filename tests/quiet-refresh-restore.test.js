@@ -35,6 +35,7 @@ describe('buildRestorePayload', () => {
       zoom:           1.42,
       currentView:    'mindmap',
       currentWeekKey: '2026-19',
+      todayWeekKey:   null,
       hoveredNodeId:  'node-abc',
       commentNodeId:  null,
       helpOpen:       false,
@@ -61,7 +62,8 @@ describe('validateRestorePayload', () => {
     const built  = buildRestorePayload(validState());
     const parsed = JSON.parse(JSON.stringify(built));
     const out    = validateRestorePayload(parsed, validCtx());
-    expect(out).toEqual(built);
+    const { todayWeekKey, ...view } = built; // read on the way in, not handed on
+    expect(out).toEqual({ ...view, rolled: false });
   });
 
   it('rejects schema version mismatch', () => {
@@ -69,15 +71,15 @@ describe('validateRestorePayload', () => {
     expect(validateRestorePayload(p, validCtx())).toBeNull();
   });
 
-  it('rejects staleness (>5min old)', () => {
+  it('rejects staleness (>8h old)', () => {
     const p = buildRestorePayload(validState());
-    const ctx = validCtx({ now: NOW + 5 * 60 * 1000 + 1 });
+    const ctx = validCtx({ now: NOW + 8 * 60 * 60 * 1000 + 1 });
     expect(validateRestorePayload(p, ctx)).toBeNull();
   });
 
-  it('accepts payload right at 5min boundary', () => {
+  it('accepts payload right at 8h boundary', () => {
     const p   = buildRestorePayload(validState());
-    const ctx = validCtx({ now: NOW + 5 * 60 * 1000 });
+    const ctx = validCtx({ now: NOW + 8 * 60 * 60 * 1000 });
     expect(validateRestorePayload(p, ctx)).not.toBeNull();
   });
 

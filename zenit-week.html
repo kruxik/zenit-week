@@ -10,9 +10,9 @@
                'sha256-Eb714yfcTC94dtr1Jp6/cuqxaILMzVLouNmVKkT2KiE='
                'sha256-EPGZjovq0Kjq/10kGEwCWc50/T56b8fghLAb3TtJEoQ='
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
-               'sha256-mOVxiIUznj7SGPDadWJ47kSKfd2LeGLmx5luDd3ROWc='
+               'sha256-uT1szuAd354E6/s1cPPPiT97a3EBW57kQjsc6PLnfGs='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-T0LYHXJlaF9OntZMyuSJdmx+kvZZkDVgeNl3rc+v4rY=';
+               'sha256-xEh4NMCo2zYzqobRdy+QkEUWcw2gXv+C5Q8nYuEecYU=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4795,19 +4795,15 @@ function isProductionHost(hostname) {
 <script>
   // The view boot will open, set before first paint so the wrong view never
   // flashes. CSS rules keyed on html[data-view] handle visibility. Mirrors
-  // boot: a reload returns to the view saved on leaving (readReloadRestore),
-  // any other start opens the Start view chosen in Settings (startViewPref).
+  // boot: a start within 8 hours of leaving returns to the saved view
+  // (readViewRestore), a later one opens the Start view chosen in Settings
+  // (startViewPref).
   try {
     var views = { vision: 1, mindmap: 1, agenda: 1, stats: 1 };
     var v = localStorage.getItem('zenit-week-start-view');
     if (!views[v]) v = 'vision';
-    var perf = window.performance;
-    var nav = perf && perf.getEntriesByType ? perf.getEntriesByType('navigation')[0] : null;
-    var isReload = nav ? nav.type === 'reload' : !!(perf && perf.navigation && perf.navigation.type === 1);
-    if (isReload) {
-      var r = JSON.parse(localStorage.getItem('zenit-week-pending-restore') || 'null');
-      if (r && views[r.currentView] && Date.now() - r.ts <= 5 * 60 * 1000) v = r.currentView;
-    }
+    var r = JSON.parse(localStorage.getItem('zenit-week-pending-restore') || 'null');
+    if (r && views[r.currentView] && Date.now() - r.ts <= 8 * 60 * 60 * 1000) v = r.currentView;
     document.documentElement.dataset.view = v;
   } catch (e) {
     document.documentElement.dataset.view = 'vision';
@@ -6364,11 +6360,13 @@ async function requestPersistentStorage() {
 
 requestPersistentStorage();
 
-// ─── Quiet refresh: restore payload helpers ──────────────────────────────────
-// Volatile view state survives a reload via this serializable payload. See
-// "Reload: one path" below for who writes it and when boot reads it back.
+// ─── View restore: payload helpers ───────────────────────────────────────────
+// Volatile view state survives a reload, and a phone putting the app to sleep,
+// via this serializable payload. See "Leaving and coming back: one path" below
+// for who writes it and when boot reads it back. The head script repeats the
+// key and the age limit for the first paint.
 const RESTORE_KEY        = 'zenit-week-pending-restore';
-const RESTORE_TTL_MS     = 5 * 60 * 1000;
+const RESTORE_TTL_MS     = 8 * 60 * 60 * 1000;
 const RESTORE_SCHEMA_V   = 1;
 
 function buildRestorePayload(state) {
@@ -6380,6 +6378,7 @@ function buildRestorePayload(state) {
     zoom:           state.zoom,
     currentView:    state.currentView,
     currentWeekKey: state.currentWeekKey,
+    todayWeekKey:   state.todayWeekKey || null,
     hoveredNodeId:  state.hoveredNodeId || null,
     commentNodeId:  state.commentNodeId || null,
     helpOpen:       !!state.helpOpen,
@@ -6392,10 +6391,22 @@ function validateRestorePayload(payload, ctx) {
   if (typeof payload.ts !== 'number' || !isFinite(payload.ts)) return null;
   if (ctx.now - payload.ts > RESTORE_TTL_MS) return null;
   if (typeof payload.currentWeekKey !== 'string') return null;
-  // No week to match (the installed app, whose URL does not carry one into
-  // boot): the saved week is itself the one to reopen, so it only has to be
-  // a week key. The age check above keeps an old one from coming back.
-  if (ctx.currentWeekKey == null) {
+  // A new week began while the app was away, and the person had been on the
+  // week that was current then: they come back to the view they left, on the
+  // week that is current now. A URL still naming the old week is this tab's
+  // own leftover; one naming a third week is a link, and a link wins.
+  const savedToday = typeof payload.todayWeekKey === 'string' ? payload.todayWeekKey : null;
+  const rolled = !!(ctx.todayWeekKey && savedToday && savedToday !== ctx.todayWeekKey
+    && payload.currentWeekKey === savedToday);
+  let week = payload.currentWeekKey;
+  if (rolled) {
+    if (ctx.currentWeekKey != null && ctx.currentWeekKey !== savedToday
+      && ctx.currentWeekKey !== ctx.todayWeekKey) return null;
+    week = ctx.todayWeekKey;
+  } else if (ctx.currentWeekKey == null) {
+    // No week to match (the installed app, whose URL does not carry one into
+    // boot): the saved week is itself the one to reopen, so it only has to be
+    // a week key. The age check above keeps an old one from coming back.
     if (!/^\d{4}-\d{2}$/.test(payload.currentWeekKey)) return null;
   } else if (payload.currentWeekKey !== ctx.currentWeekKey) return null;
   if (typeof payload.panX !== 'number' || !isFinite(payload.panX)) return null;
@@ -6413,7 +6424,8 @@ function validateRestorePayload(payload, ctx) {
     panY:           payload.panY,
     zoom:           payload.zoom,
     currentView:    payload.currentView,
-    currentWeekKey: payload.currentWeekKey,
+    currentWeekKey: week,
+    rolled,
     hoveredNodeId:  payload.hoveredNodeId || null,
     commentNodeId:  payload.commentNodeId || null,
     helpOpen:       payload.helpOpen === true,
@@ -6534,21 +6546,23 @@ function _fireQuietReload() {
   reloadApp();
 }
 
-// ─── Reload: one path ─────────────────────────────────────────────────────────
+// ─── Leaving and coming back: one path ───────────────────────────────────────
 // Every reload - the browser's own (F5, Cmd/Ctrl+R, its reload button), the
-// logo, the pull-down gesture and the quiet update reload - lands back where
-// the person was: same view, same week, same open comment or Help. There is one
-// way in and one way out, and nothing else:
-//   · out - the page's end. `pagehide` fires for every one of those reloads,
-//     including the browser's, which the app never gets to see coming, so the
-//     view is saved there and only there (saveViewStateOnLeave).
-//   · in  - boot reads it back only when the browser reports this start as a
-//     reload (readReloadRestore). Closing the tab also saves, but a fresh
-//     open - new tab, reopened app, a link - is not a reload and starts clean.
+// pull-down gesture and the quiet update reload - lands back where the person
+// was: same view, same week, same pan and zoom, same open comment or Help. So
+// does a phone that put the app to sleep and starts it cold on the way back.
+// There is one way in and one way out, and nothing else:
+//   · out - the page going out of sight (`visibilitychange` to hidden) or
+//     ending (`pagehide`). A phone kills a sleeping app without a word, so the
+//     moment it is hidden is the last one sure to run; `pagehide` covers the
+//     reloads. The view is saved there and only there (saveViewStateOnLeave).
+//   · in  - boot reads it back on any start within RESTORE_TTL_MS of leaving
+//     (readViewRestore). The browser cannot tell a killed app from a fresh
+//     open, so time decides: later than that, the start is clean.
 // The app's own reloads therefore just reload (reloadApp). Sign-out and reset
 // are the deliberate exceptions: reloadAppFresh skips the save.
 let _reloadFresh = false;
-// False until boot has read the saved view (readReloadRestore). Until then the
+// False until boot has read the saved view (readViewRestore). Until then the
 // page holds only the Start view, never where the person was: leaving that
 // early - a second refresh, or the update reload the worker's stale-shell
 // report fires during boot - must not save it over the view still waiting to
@@ -6559,6 +6573,7 @@ function stashViewStateForReload() {
   const payload = buildRestorePayload({
     panX, panY, zoom,
     currentView: viewForRestore(), currentWeekKey,
+    todayWeekKey: todayWeekKey(),
     hoveredNodeId,
     commentNodeId: commentEntryId ? null : commentTargetId,
     helpOpen: isHelpOpen(),
@@ -6578,36 +6593,26 @@ function viewForRestore() {
 
 function saveViewStateOnLeave() {
   if (_reloadFresh) return;
-  if (!_restoreRead) {
-    // What is stored belongs to the reload in progress and stays for the next
-    // boot. On any other start it is a leftover no boot will ever want.
-    if (!isReloadNavigation()) {
-      try { localStorage.removeItem(RESTORE_KEY); } catch (_) { /* storage unavailable */ }
-    }
-    return;
-  }
+  // What is stored is still waiting for this boot to read it.
+  if (!_restoreRead) return;
   try { stashViewStateForReload(); } catch (err) { console.debug('[reload] save-failed', err && err.message); }
 }
 window.addEventListener('pagehide', saveViewStateOnLeave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveViewStateOnLeave();
+});
 
-function isReloadNavigation(perf = (typeof performance !== 'undefined' ? performance : null)) {
-  const entry = perf && typeof perf.getEntriesByType === 'function' ? perf.getEntriesByType('navigation')[0] : null;
-  if (entry) return entry.type === 'reload';
-  return !!(perf && perf.navigation && perf.navigation.type === 1); // TYPE_RELOAD, older Safari
-}
-
-// The saved view, if this start is a reload and it is still valid for the week
-// being opened; null otherwise. Always consumes it, valid or not.
-function readReloadRestore({ storage, perf, currentWeekKey: wk, now }) {
+// The saved view, if it is recent enough and still valid for the week being
+// opened; null otherwise. Always consumes it, valid or not.
+function readViewRestore({ storage, currentWeekKey: wk, todayWeekKey: today, now }) {
   _restoreRead = true;
   let raw = null;
   try { raw = storage.getItem(RESTORE_KEY); } catch (_) { return null; }
   if (!raw) return null;
   storage.removeItem(RESTORE_KEY);
-  if (!isReloadNavigation(perf)) return null;
   let parsed;
   try { parsed = JSON.parse(raw); } catch (_) { return null; }
-  return validateRestorePayload(parsed, { currentWeekKey: wk, now });
+  return validateRestorePayload(parsed, { currentWeekKey: wk, todayWeekKey: today, now });
 }
 
 // A reload needs a document to come back to. Offline with no service worker
@@ -10365,7 +10370,8 @@ function isKnownTheme(v) {
 }
 
 // The view a fresh start opens on - a link, a new tab, the installed app.
-// A reload returns to where the person was instead (readReloadRestore). Synced
+// A start within 8 hours of leaving returns to where the person was instead
+// (readViewRestore). Synced
 // in the colors blob beside theme and language; the head script reads the same
 // key for the first paint.
 const START_VIEW_KEY = 'zenit-week-start-view';
@@ -27686,8 +27692,9 @@ const container = document.getElementById('canvas-container');
 const mapRoot   = document.getElementById('map-root');
 
 // ─── View state ───────────────────────────────────────────────────────────────
-// A fresh start opens the Start view from Settings (startViewPref); a reload
-// overrides it at boot with the view it left (readReloadRestore). Switching
+// A fresh start opens the Start view from Settings (startViewPref); a reload,
+// or a start soon after leaving, overrides it at boot with the view it left
+// (readViewRestore). Switching
 // views stores nothing. Boot always opens a week first (R1: the record in
 // memory is the week until switchView swaps it), so a 'vision' start begins as
 // the Mindmap and _bootIntoVision carries it to the swap.
@@ -36737,14 +36744,19 @@ window.addEventListener('load', async () => {
     window.navigator.standalone === true;
   const hashWeek = location.hash.slice(1);
   const urlWeek = (!isStandalone && /^\d{4}-\d{2}$/.test(hashWeek)) ? hashWeek : null;
-  // Quiet-refresh restore: read before the week is chosen. In a browser tab the
-  // URL names the week and the saved view must match it. The installed app
-  // drops the URL's week so a later launch opens today; a reload there returns
-  // to the week it left, which only the saved view remembers.
-  const _quietRestore = readReloadRestore({
-    storage: localStorage, currentWeekKey: isStandalone ? null : (urlWeek || todayWeekKey()), now: Date.now(),
+  // View restore: read before the week is chosen. In a browser tab the URL
+  // names the week and the saved view must match it. The installed app drops
+  // the URL's week so a later launch opens today; coming back there returns to
+  // the week it left, which only the saved view remembers. Either way the
+  // restore names the week to open: after a week rollover that is today's.
+  const _quietRestore = readViewRestore({
+    storage: localStorage, currentWeekKey: isStandalone ? null : (urlWeek || todayWeekKey()),
+    todayWeekKey: todayWeekKey(), now: Date.now(),
   });
-  const initialWeek = urlWeek || (isStandalone && _quietRestore ? _quietRestore.currentWeekKey : todayWeekKey());
+  const initialWeek = _quietRestore ? _quietRestore.currentWeekKey : (urlWeek || todayWeekKey());
+  // Pan and zoom belong to the map they were set on: after a rollover the week
+  // map is another one and is fitted afresh; the Vision is the same map.
+  const _restorePanZoom = !!_quietRestore && !(_quietRestore.rolled && _quietRestore.currentView !== 'vision');
   if (isStandalone && location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
   }
@@ -36757,9 +36769,11 @@ window.addEventListener('load', async () => {
   // Apply the restored view-state before first paint. hoveredNodeId waits
   // until weekData is loaded (findNode is meaningless before that).
   if (_quietRestore) {
-    panX        = _quietRestore.panX;
-    panY        = _quietRestore.panY;
-    zoom        = _quietRestore.zoom;
+    if (_restorePanZoom) {
+      panX      = _quietRestore.panX;
+      panY      = _quietRestore.panY;
+      zoom      = _quietRestore.zoom;
+    }
     currentView = setBootView(_quietRestore.currentView);
     console.debug('[quiet-refresh] restore-applied', _quietRestore);
   }
@@ -37032,10 +37046,10 @@ window.addEventListener('load', async () => {
   // Always fit the mindmap - even when booting into Agenda - so the canvas
   // (visible blurred behind the agenda overlay on desktop) and the zoom slider
   // reflect the true fit-zoom from the first paint.
-  // Exception: quiet-refresh restore wins; skip the fit and just paint the
-  // restored pan/zoom via applyTransform.
+  // Exception: a restored pan/zoom wins; skip the fit and just paint it via
+  // applyTransform.
   requestAnimationFrame(() => {
-    if (_quietRestore) applyTransform();
+    if (_restorePanZoom) applyTransform();
     else               fitMindmapView();
   });
 

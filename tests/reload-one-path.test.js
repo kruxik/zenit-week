@@ -4,83 +4,80 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   _state, sandboxGlobal, buildRestorePayload,
-  isReloadNavigation, readReloadRestore, saveViewStateOnLeave, reloadApp, reloadAppFresh,
+  readViewRestore, saveViewStateOnLeave, reloadApp, reloadAppFresh,
 } from './setup.js';
 
 // Every reload - browser F5 / Cmd+R / its button, the pull-down
-// gesture, the quiet update reload - goes one way: saved on `pagehide`,
-// restored at boot only when the browser reports a reload. These tests pin
-// both halves, and the source guards below keep a second path from creeping
-// back in.
+// gesture, the quiet update reload - and a phone waking a killed app go one
+// way: saved when the page is hidden or ends, restored at boot when that was
+// less than 8 hours ago. These tests pin both halves, and the source guards
+// below keep a second path from creeping back in.
 
-const perf = (type) => ({ getEntriesByType: () => (type ? [{ type }] : []) });
 const memStorage = (init = {}) => {
   const m = new Map(Object.entries(init));
   return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k), has: k => m.has(k) };
 };
 
-describe('isReloadNavigation', () => {
-  it('true only for a reload', () => {
-    expect(isReloadNavigation(perf('reload'))).toBe(true);
-    expect(isReloadNavigation(perf('navigate'))).toBe(false);
-    expect(isReloadNavigation(perf('back_forward'))).toBe(false);
-  });
-
-  it('falls back to the legacy navigation type', () => {
-    expect(isReloadNavigation({ getEntriesByType: () => [], navigation: { type: 1 } })).toBe(true);
-    expect(isReloadNavigation({ getEntriesByType: () => [], navigation: { type: 0 } })).toBe(false);
-    expect(isReloadNavigation(null)).toBe(false);
-  });
-});
-
-describe('readReloadRestore - the way in', () => {
+describe('readViewRestore - the way in', () => {
   const KEY = _state.getRestoreKey();
+  const HOUR = 60 * 60 * 1000;
   const saved = (over = {}) => JSON.stringify(buildRestorePayload({
-    panX: 1, panY: 2, zoom: 1, currentView: 'agenda', currentWeekKey: '2026-40',
+    panX: 1, panY: 2, zoom: 1, currentView: 'agenda', currentWeekKey: '2026-40', todayWeekKey: '2026-40',
     hoveredNodeId: null, commentNodeId: 'n1', helpOpen: false, now: 1000, ...over,
   }));
+  const read = (raw, { wk = '2026-40', today = '2026-40', now = 2000 } = {}) =>
+    readViewRestore({ storage: memStorage({ [KEY]: raw }), currentWeekKey: wk, todayWeekKey: today, now });
 
-  it('restores view, week and open comment after a reload', () => {
+  it('restores view, week and open comment, and consumes what was saved', () => {
     const storage = memStorage({ [KEY]: saved() });
-    const r = readReloadRestore({ storage, perf: perf('reload'), currentWeekKey: '2026-40', now: 2000 });
-    expect(r).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-40', commentNodeId: 'n1', helpOpen: false });
-    expect(storage.has(KEY)).toBe(false); // consumed
-  });
-
-  it('restores an open Help panel', () => {
-    const storage = memStorage({ [KEY]: saved({ commentNodeId: null, helpOpen: true }) });
-    expect(readReloadRestore({ storage, perf: perf('reload'), currentWeekKey: '2026-40', now: 2000 }).helpOpen).toBe(true);
-  });
-
-  it('a fresh open never restores - and still consumes what the last tab left', () => {
-    const storage = memStorage({ [KEY]: saved() });
-    expect(readReloadRestore({ storage, perf: perf('navigate'), currentWeekKey: '2026-40', now: 2000 })).toBe(null);
+    const r = readViewRestore({ storage, currentWeekKey: '2026-40', todayWeekKey: '2026-40', now: 2000 });
+    expect(r).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-40', commentNodeId: 'n1', helpOpen: false, rolled: false });
     expect(storage.has(KEY)).toBe(false);
   });
 
-  it('refuses a payload for another week, a stale one, or garbage', () => {
-    const at = (raw, wk = '2026-40', now = 2000) =>
-      readReloadRestore({ storage: memStorage({ [KEY]: raw }), perf: perf('reload'), currentWeekKey: wk, now });
-    expect(at(saved(), '2026-41')).toBe(null);
-    expect(at(saved(), '2026-40', 1000 + 6 * 60 * 1000)).toBe(null);
-    expect(at('{nope')).toBe(null);
+  it('restores an open Help panel', () => {
+    expect(read(saved({ commentNodeId: null, helpOpen: true })).helpOpen).toBe(true);
+  });
+
+  it('a cold start within 8 hours restores; a later one starts clean and still consumes', () => {
+    expect(read(saved(), { now: 1000 + 8 * HOUR })).not.toBe(null);
+    const storage = memStorage({ [KEY]: saved() });
+    expect(readViewRestore({ storage, currentWeekKey: '2026-40', todayWeekKey: '2026-40', now: 1001 + 8 * HOUR })).toBe(null);
+    expect(storage.has(KEY)).toBe(false);
+  });
+
+  it('refuses a payload for another week (a link wins) or garbage', () => {
+    expect(read(saved(), { wk: '2026-41', today: '2026-40' })).toBe(null);
+    expect(read('{nope')).toBe(null);
   });
 
   it('with no week to match (the installed app) the saved week is the one to reopen', () => {
-    const storage = memStorage({ [KEY]: saved({ currentWeekKey: '2026-38' }) });
-    const r = readReloadRestore({ storage, perf: perf('reload'), currentWeekKey: null, now: 2000 });
-    expect(r).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-38' });
+    expect(read(saved({ currentWeekKey: '2026-38' }), { wk: null })).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-38', rolled: false });
+    expect(read(saved({ currentWeekKey: 'vision' }), { wk: null })).toBe(null);
   });
 
-  it('with no week to match, a stale or malformed saved week is still refused', () => {
-    const read = (raw, now) =>
-      readReloadRestore({ storage: memStorage({ [KEY]: raw }), perf: perf('reload'), currentWeekKey: null, now });
-    expect(read(saved({ currentWeekKey: '2026-38' }), 1000 + 5 * 60 * 1000 + 1)).toBe(null);
-    expect(read(saved({ currentWeekKey: 'vision' }), 2000)).toBe(null);
-    expect(readReloadRestore({
-      storage: memStorage({ [KEY]: saved({ currentWeekKey: '2026-38' }) }),
-      perf: perf('navigate'), currentWeekKey: null, now: 2000,
-    })).toBe(null);
+  describe('a new week began while away', () => {
+    it('opens the week that is current now, on the view that was left', () => {
+      // installed app, a tab with no week in its URL, a tab whose URL still names the old week
+      for (const wk of [null, '2026-41', '2026-40']) {
+        expect(read(saved(), { wk, today: '2026-41' })).toMatchObject({ currentView: 'agenda', currentWeekKey: '2026-41', rolled: true });
+      }
+    });
+
+    it('a week opened on purpose is not moved', () => {
+      const r = read(saved({ currentWeekKey: '2026-38' }), { wk: null, today: '2026-41' });
+      expect(r).toMatchObject({ currentWeekKey: '2026-38', rolled: false });
+    });
+
+    it('a link to a third week still wins', () => {
+      expect(read(saved(), { wk: '2026-30', today: '2026-41' })).toBe(null);
+    });
+
+    it('a payload saved before the day was recorded is matched as before', () => {
+      const old = JSON.parse(saved()); delete old.todayWeekKey;
+      expect(read(JSON.stringify(old), { wk: '2026-41', today: '2026-41' })).toBe(null);
+      expect(read(JSON.stringify(old), { wk: '2026-40', today: '2026-41' })).toMatchObject({ currentWeekKey: '2026-40', rolled: false });
+    });
   });
 });
 
@@ -110,40 +107,21 @@ describe('the way out, and the two ways to reload', () => {
   it('leaving the page saves the view', () => {
     saveViewStateOnLeave();
     const saved = JSON.parse(sandboxGlobal.localStorage.getItem(KEY));
-    expect(saved).toMatchObject({ currentWeekKey: expect.any(String), commentNodeId: null, helpOpen: false });
+    expect(saved).toMatchObject({ currentWeekKey: expect.any(String), todayWeekKey: expect.any(String), commentNodeId: null, helpOpen: false });
   });
 
   it('leaving before boot has read the saved view keeps it for the next boot', () => {
     // A second refresh, or the update reload fired by the worker's stale-shell
     // report, can leave while the page still holds only the Start view.
-    const origPerf = sandboxGlobal.performance;
-    sandboxGlobal.performance = perf('reload');
-    try {
-      sandboxGlobal.localStorage.setItem(KEY, '{"view":"left-earlier"}');
-      _state.setRestoreRead(false);
-      saveViewStateOnLeave();
-      expect(sandboxGlobal.localStorage.getItem(KEY)).toBe('{"view":"left-earlier"}');
-    } finally {
-      sandboxGlobal.performance = origPerf;
-    }
-  });
-
-  it('leaving a fresh start before boot has read drops the leftover', () => {
-    const origPerf = sandboxGlobal.performance;
-    sandboxGlobal.performance = perf('navigate');
-    try {
-      sandboxGlobal.localStorage.setItem(KEY, '{"view":"left-earlier"}');
-      _state.setRestoreRead(false);
-      saveViewStateOnLeave();
-      expect(sandboxGlobal.localStorage.getItem(KEY)).toBe(null);
-    } finally {
-      sandboxGlobal.performance = origPerf;
-    }
+    sandboxGlobal.localStorage.setItem(KEY, '{"view":"left-earlier"}');
+    _state.setRestoreRead(false);
+    saveViewStateOnLeave();
+    expect(sandboxGlobal.localStorage.getItem(KEY)).toBe('{"view":"left-earlier"}');
   });
 
   it('reading the saved view at boot is what opens the way out', () => {
     _state.setRestoreRead(false);
-    readReloadRestore({ storage: memStorage(), perf: perf('reload'), currentWeekKey: '2026-40', now: 2000 });
+    readViewRestore({ storage: memStorage(), currentWeekKey: '2026-40', todayWeekKey: '2026-40', now: 2000 });
     saveViewStateOnLeave();
     expect(sandboxGlobal.localStorage.getItem(KEY)).not.toBe(null);
   });
@@ -210,16 +188,23 @@ describe('one path - source guards', () => {
     expect(body('reloadAppFresh')).toContain('location.reload()');
   });
 
-  it('the view is saved in one place: the pagehide handler', () => {
+  it('the view is saved in one place, on the two ways a page leaves: hidden and ended', () => {
     expect(code.match(/stashViewStateForReload\(/g)).toHaveLength(2); // definition + saveViewStateOnLeave
     expect(body('saveViewStateOnLeave')).toContain('stashViewStateForReload()');
+    expect(code.match(/saveViewStateOnLeave\(?/g)).toHaveLength(3); // definition + the two listeners
     expect(code).toMatch(/addEventListener\('pagehide', saveViewStateOnLeave\)/);
+    expect(code).toMatch(/if \(document\.visibilityState === 'hidden'\) saveViewStateOnLeave\(\)/);
   });
 
-  it('boot restores only through readReloadRestore', () => {
-    expect(code.match(/readReloadRestore\(/g)).toHaveLength(2); // definition + boot
+  it('boot restores only through readViewRestore', () => {
+    expect(code.match(/readViewRestore\(/g)).toHaveLength(2); // definition + boot
     expect(code.match(/getItem\(RESTORE_KEY\)/g)).toHaveLength(1);
-    expect(body('readReloadRestore')).toContain('getItem(RESTORE_KEY)');
+    expect(body('readViewRestore')).toContain('getItem(RESTORE_KEY)');
+  });
+
+  it('the first paint and boot agree on how long a saved view lives', () => {
+    expect(code).toMatch(/RESTORE_TTL_MS\s*=\s*8 \* 60 \* 60 \* 1000;/);
+    expect(html).toMatch(/Date\.now\(\) - r\.ts <= 8 \* 60 \* 60 \* 1000/);
   });
 
   it('boot reopens the comment and Help only after the saved view is applied', () => {

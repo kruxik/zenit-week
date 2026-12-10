@@ -158,7 +158,7 @@ While `currentView === 'vision'`:
 | 4 | Stats `S`, Agenda `A`, Later `L` | Switch view normally; `switchView` swaps the week back first (R1). |
 | 5 | Center node | Label `t('vision.center')`, no completion ring (`updateCenterRing` is skipped), the avatar as today. Its context menu offers nothing in v1 beyond what the center offers on a week minus the week items (section 5). |
 | 6 | Onboarding coachmarks, playground week | Not shown on the Vision yet. The empty-state hint was removed after review (2026-11-08); a Vision playground is to be specified. |
-| 7 | Start and reload | A fresh start opens the Start view from Settings (`zenit-week-start-view`, synced in the colors blob, default `'vision'`); a reload returns to the view it left (`readReloadRestore`, which saves `viewForRestore()` - the Vision while boot or a swap is still loading it). Either way boot opens the week as today, then `switchView('vision')`. Import and a Drive reset reopen the week and come back to the Vision; a week rollover on the Vision moves the week bar only (`openWeekBehindVision`), and the week opens on the next swap to a week view. |
+| 7 | Start and reload | A fresh start opens the Start view from Settings (`zenit-week-start-view`, synced in the colors blob, default `'vision'`); a reload, or any start within 8 hours of leaving (a phone waking a killed app), returns to the view it left (`readViewRestore`; `saveViewStateOnLeave` saves `viewForRestore()` - the Vision while boot or a swap is still loading it - when the page is hidden or ends). A week rollover in between keeps the view and opens the current week. Either way boot opens the week as today, then `switchView('vision')`. Import and a Drive reset reopen the week and come back to the Vision; a week rollover on the Vision moves the week bar only (`openWeekBehindVision`), and the week opens on the next swap to a week view. |
 
 ---
 
@@ -295,7 +295,7 @@ No `recommend` tool. The recommendation is the agent's reasoning over `zenit://v
 | 17 | `TRANSLATIONS` | Section 5 keys, en and cs. |
 | 18 | Help | `V` row, `W` on the cycle-view-level row, and the Vision section. |
 | 19 | `exportAllData` / import, sign-out, reset, dev reset | `vision` key. |
-| 20 | `readReloadRestore` / `saveViewStateOnLeave` | `'vision'` as a view. |
+| 20 | `readViewRestore` / `saveViewStateOnLeave` | `'vision'` as a view. |
 | 21 | Bridge page side | `read_vision`, `open_vision`, `set_horizon`, `not_in_view`, record resolution by node / branch id, `bridgeNotifyVisionSaved`. |
 | 22 | `mcp/core.js`, `mcp/server.js`, `mcp/README.md`, `docs/specs/agent-bridge.md` §8 | Resource, tools, `READ_TOOLS`, `urisForVisionSaved`, docs. |
 | 23 | `npm run csp` | After every inline-script edit. |
