@@ -505,6 +505,7 @@ _state.setCommentTyped = function(v) { commentTyped = v; };
 _state.getRestoreKey = function() { return RESTORE_KEY; };
 _state.getCommentEditor = function() { return commentEditor; };
 _state.setCurrentView = function(v) { currentView = v; };
+_state.setAgendaTickCtx = function(ctx) { agendaTickCtx = ctx; };
 // The record descriptor and the view flip together in the app (switchView);
 // tests that stage the Vision without a switch set both.
 _state.setMapKind = function(kind) { mapRecord = { kind }; currentView = kind === 'vision' ? 'vision' : (currentView === 'vision' ? 'mindmap' : currentView); };
@@ -1032,6 +1033,8 @@ export const {
   isLeafActivity,
   getCounterChild,
   getTickInfo,
+  nextOpenTick,
+  pickRepresentativeTick,
   createTickChild,
   sortTickChildren,
   setTickDay,

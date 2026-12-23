@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-uT1szuAd354E6/s1cPPPiT97a3EBW57kQjsc6PLnfGs='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-g/utr69hcAjob4V/f9ZCQZ5PVFvpgD1MuA7PGjlPLrM=';
+               'sha256-pf7dLnm2G6gS274ogi/lu1l+htaNm/kUuMkMG/VqmN0=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -14183,8 +14183,10 @@ let contextTarget = null;  // node id
 // ops like rename / unplanned / reusable / priorities act on parent), while
 // tick-affecting ops (done/undone/move-next-week/delete) redirect to one tick
 // resolved via pickRepresentativeTick. specificTickId is set for per-tick log
-// rows in the Done section; null means "pick by tick state at click time".
-let agendaTickCtx = null; // { parentId, specificTickId|null } or null
+// rows in the Done and Dropped sections and for weekday-pinned ticks; null means
+// "pick by tick state at click time" - on the Any-day aggregate (anyDay) from the
+// ticks not pinned to a weekday, the ones that row counts.
+let agendaTickCtx = null; // { parentId, specificTickId|null, anyDay? } or null
 // Set while the context menu belongs to a Later row. A Later row is an entry
 // and a future date, not a node - its id names a node that does not exist yet -
 // so every node-level action would be handed undefined. The menu therefore
@@ -18272,7 +18274,20 @@ function getTickInfo(node) {
     .filter(c => c?.tickChild)
     .sort((a, b) => (a.tickIndex || 0) - (b.tickIndex || 0));
   if (ticks.length === 0) return null;
-  return { total: ticks.length, done: ticks.filter(t => t.done).length, ticks };
+  return {
+    total: ticks.length,
+    done: ticks.filter(t => t.done).length,
+    open: ticks.filter(t => !t.done && !t.dropped).length,
+    ticks,
+  };
+}
+
+// The tick that comes next: the first one still open, so neither done nor
+// dropped. The single rule behind the agenda pill, its Done button, the row's
+// menu and the bridge. With `unpinnedOnly`, ticks pinned to a weekday are
+// skipped - they have rows of their own.
+function nextOpenTick(ticks, unpinnedOnly = false) {
+  return ticks.find(t => !t.done && !t.dropped && (!unpinnedOnly || t.dayIndex == null)) || null;
 }
 
 function getCounterChild(node) {
@@ -20534,8 +20549,8 @@ function setTickDay(tickId, dayIndex) {
 }
 
 // Picks a representative tick under `parentId` for agenda single-tick ops.
-// Honours agendaTickCtx.specificTickId when set (per-tick log rows in Done).
-// preferPending=true → first not-done tick (used by done/move/delete);
+// Honours agendaTickCtx.specificTickId when set (rows that stand for one tick).
+// preferPending=true → next open tick (used by done/dropped/move/delete);
 // preferPending=false → last done tick (used by undone). Returns null if the
 // parent has no tick-children.
 function pickRepresentativeTick(parentId, preferPending) {
@@ -20544,7 +20559,7 @@ function pickRepresentativeTick(parentId, preferPending) {
   const ti = getTickInfo(parent);
   if (!ti || ti.ticks.length === 0) return null;
   if (preferPending) {
-    const next = ti.ticks.find(t => !t.done);
+    const next = nextOpenTick(ti.ticks, !!agendaTickCtx?.anyDay) || nextOpenTick(ti.ticks);
     if (next) return next.id;
     return [...ti.ticks].reverse()[0].id;
   }
@@ -20680,10 +20695,15 @@ function isAgendaRowNode(n) {
 // Done log is keyed on doneAt - the day you gave up, not the day the task was
 // scheduled for. That keeps an unscheduled dropped task visible somewhere, and
 // stops a multi-day one repeating across all seven tabs.
+// A tick dropped on its own is a row too, or nothing in the Agenda could take it
+// back; once the whole task is dropped, the task's one row stands for its ticks.
 function getDroppedItems(dateStr) {
-  return weekData.nodes.filter(n =>
-    n.dropped && n.droppedAt && localDateStr(new Date(n.droppedAt)) === dateStr
-    && isAgendaRowNode(n));
+  return weekData.nodes.filter(n => {
+    if (!n.dropped || !n.droppedAt || localDateStr(new Date(n.droppedAt)) !== dateStr) return false;
+    if (!n.tickChild) return isAgendaRowNode(n);
+    const parent = findNode(n.parent);
+    return !!parent && !parent.dropped;
+  });
 }
 
 // Pending agenda rows for ticks pinned to a specific weekday. Each scheduled,
@@ -25164,11 +25184,15 @@ function showContextMenu(x, y, nodeId) {
     const ti = getTickInfo(node);
     if (ti) {
       const specific = !!agendaTickCtx.specificTickId;
-      const anyPending = ti.done < ti.total;
-      const anyDone = ti.done > 0;
-      document.getElementById('ctx-done').style.display    = (!specific && anyPending) ? '' : 'none';
-      document.getElementById('ctx-undone').style.display  = (specific || anyDone)     ? '' : 'none';
-      document.getElementById('ctx-dropped').style.display = (!specific && anyPending) ? '' : 'none';
+      // A row that stands for one tick follows that tick: a weekday-pinned one
+      // is open, one in the Done or Dropped section is closed.
+      const own = specific ? findNode(agendaTickCtx.specificTickId) : null;
+      const ownClosed = !!own && (own.done || own.dropped);
+      const canClose  = specific ? !ownClosed : ti.open > 0;
+      const canReopen = specific ? ownClosed : ti.done > 0;
+      document.getElementById('ctx-done').style.display    = canClose  ? '' : 'none';
+      document.getElementById('ctx-undone').style.display  = canReopen ? '' : 'none';
+      document.getElementById('ctx-dropped').style.display = canClose  ? '' : 'none';
 
       const repTickId = pickRepresentativeTick(nodeId, true);
       const repTick = repTickId ? findNode(repTickId) : null;
@@ -26033,7 +26057,7 @@ async function afterScheduleWrite(written, { announce }) {
         ctxTickId = agendaTickCtx.specificTickId;
       } else {
         const ti = getTickInfo(findNode(agendaTickCtx.parentId));
-        const next = ti && ti.ticks.find(t => !t.done && t.dayIndex == null);
+        const next = ti && nextOpenTick(ti.ticks, true);
         if (next) ctxTickId = next.id;
       }
     }
@@ -28510,7 +28534,7 @@ function buildAgendaItem(node, label, opts = {}) {
   const lbl = (label && typeof label === 'object')
     ? label
     : { prefix: '', main: label || nodeDisplayLabel(node) || t('todo.noLabel') };
-  if (node.done || inDoneSection) item.classList.add('agenda-item-done');
+  if (!isDroppedRow && (node.done || inDoneSection)) item.classList.add('agenda-item-done');
   if (isDroppedRow) item.classList.add('agenda-item-dropped');
   const labelEl = document.createElement('div');
   labelEl.className = 'daily-log-label';
@@ -28671,10 +28695,9 @@ function buildAgendaItem(node, label, opts = {}) {
       pillVal = Math.min((cc.val || 0) + 1, cc.max);
       pillMax = cc.max;
     } else if (!inDoneSection && tickInfo) {
-      // Pending row: show the label of the next undone tick. The Any-day
+      // Pending row: show the label of the next open tick. The Any-day
       // aggregate counts only ticks not pinned to a weekday.
-      const pool = anyDay ? tickInfo.ticks.filter(t => t.dayIndex == null) : tickInfo.ticks;
-      const nextTick = pool.find(t => !t.done);
+      const nextTick = nextOpenTick(tickInfo.ticks, anyDay);
       pillVal = nextTick ? nextTick.label : tickInfo.total;
       pillMax = tickInfo.total;
     } else {
@@ -28739,7 +28762,7 @@ function buildAgendaItem(node, label, opts = {}) {
     const undoneAction = () => {
       // Undone is the shared way back to open, so the Dropped group's rows
       // reuse it - button and swipe-right both undrop.
-      if (isDroppedRow) { setStatus(node.id, 'undropped'); renderAgenda(); return; }
+      if (isDroppedRow) { setStatus(tickRecord ? tickRecord.tick.id : node.id, 'undropped'); renderAgenda(); return; }
       if (tickRecord) {
         // Untick THIS specific tick log entry.
         setStatus(tickRecord.tick.id, 'undone');
@@ -28762,8 +28785,7 @@ function buildAgendaItem(node, label, opts = {}) {
       ? () => { updateCounter(cc.id, +1); renderAgenda(); }
       : tickInfo
         ? () => {
-            const pool = anyDay ? tickInfo.ticks.filter(t => t.dayIndex == null) : tickInfo.ticks;
-            const next = pool.find(t => !t.done);
+            const next = nextOpenTick(tickInfo.ticks, anyDay);
             if (next) setStatus(next.id, 'done');
             renderAgenda();
           }
@@ -28781,7 +28803,8 @@ function buildAgendaItem(node, label, opts = {}) {
   const openCtxMenu = (x, y) => {
     agendaTickCtx = tickRecord
       ? { parentId: node.id, specificTickId: tickRecord.tick.id }
-      : (tickInfo ? { parentId: node.id, specificTickId: null } : null);
+      // A wholly dropped task is taken back as a whole, as its button does.
+      : (tickInfo && !isDroppedRow ? { parentId: node.id, specificTickId: null, anyDay: !!anyDay } : null);
     showContextMenu(x, y, node.id);
   };
   item._openCtxMenu = openCtxMenu;
@@ -29162,9 +29185,9 @@ function renderAgendaTabContent() {
   function renderDroppedSection(rows) {
     if (list.lastElementChild) list.lastElementChild.style.borderBottom = 'none';
     list.appendChild(makeSectionDivider(t('agenda.dropped'), rows.length));
-    rows.forEach(({ node: n }) => {
-      const item = buildAgendaItem(n, getAgendaNodeLabel(n), { dropped: true });
-      list.appendChild(wrapAgendaRowForSwipe(item, n.id, iconSvg('circle-dashed-check'), 'undone'));
+    rows.forEach(({ id, node: n, tickRecord }) => {
+      const item = buildAgendaItem(n, getAgendaNodeLabel(n), { dropped: true, tickRecord: tickRecord || null });
+      list.appendChild(wrapAgendaRowForSwipe(item, id, iconSvg('circle-dashed-check'), 'undone'));
       addSwipeGesture(item, n);
     });
   }
@@ -29330,7 +29353,7 @@ function computeAgendaGroups(tab) {
 
     const droppedRows = [...droppedItems]
       .sort((a, b) => new Date(a.droppedAt).getTime() - new Date(b.droppedAt).getTime())
-      .map(n => ({ id: n.id, node: n }));
+      .map(toRow);
     groups.push({ key: 'dropped', kind: 'dropped', rows: droppedRows });
   }
   return { groups, empty };
@@ -34795,7 +34818,7 @@ const BRIDGE_TOOLS = {
       if (!info) throw new BridgeError('wrong_type', getCounterChild(node) ? 'legacy counters are read-only' : 'this task has no Nx ticks');
       const n = a.n === undefined ? 1 : a.n;
       if (!Number.isInteger(n) || n === 0) throw _bridgeBad('n must be a non-zero integer');
-      const available = n > 0 ? info.total - info.done : info.done;
+      const available = n > 0 ? info.open : info.done;
       if (Math.abs(n) > available) throw _bridgeBad(`only ${available} tick(s) can be ${n > 0 ? 'closed' : 'reopened'}`);
       return { id: node.id, n, toast: { label: node.label, n: (n > 0 ? '+' : '') + n } };
     },

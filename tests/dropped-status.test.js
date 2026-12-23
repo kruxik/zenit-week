@@ -4,6 +4,7 @@ import {
   getOverdueItems, getAnyDayItems, getDroppedItems, localDateStr,
   computeWeekStats, _computeSummarySignature, deleteNode, sandboxGlobal,
   subtreeHasDropped, updateCounter, setActivityDays,
+  nextOpenTick, pickRepresentativeTick, getTickInfo, computeAgendaGroups, tabDateString,
   _state,
 } from './setup.js';
 
@@ -846,7 +847,7 @@ describe('the Agenda Dropped group', () => {
     expect(getDroppedItems(day(2)).map(n => n.id)).toEqual(['c1']);
   });
 
-  test('tick-children never become rows of their own', () => {
+  test('ticks of a wholly dropped task are not rows of their own', () => {
     setUp([
       mkBranch('work', ['a1']),
       mkActivity('a1', 'work', 'work', { dropped: true, droppedAt: AT(2), children: ['t1'] }),
@@ -1164,5 +1165,89 @@ describe('T9 – setActivityDays preserves dropped day-children', () => {
     setActivityDays('a1', new Set([4, 6]), { from: 5, to: 6 });
 
     expect(findNode('a1').dropped).toBe(true);
+  });
+});
+
+// ─── One tick of an Nx task, dropped from the Agenda ─────────────────────────
+
+describe('dropping a single tick in the Agenda', () => {
+  const isVisible = (id) => _state.getElement(id).style.display !== 'none';
+  const mkTick = (i, extra = {}) => mkActivity('t' + i, 'a1', 'work',
+    { label: String(i), tickChild: true, tickIndex: i, ...extra });
+  const setUpTicks = (...extras) => setUp([
+    mkBranch('work', ['a1']),
+    mkActivity('a1', 'work', 'work', { children: extras.map((_, i) => 't' + (i + 1)) }),
+    ...extras.map((extra, i) => mkTick(i + 1, extra)),
+  ]);
+  const droppedRows = (day) => computeAgendaGroups(day).groups.find(g => g.key === 'dropped').rows;
+  const droppedOn = (day) => ({ dropped: true, droppedAt: `${tabDateString(day)}T12:00:00` });
+
+  beforeEach(() => { _state.setCurrentView('agenda'); });
+  afterEach(() => {
+    _state.setAgendaTickCtx(null);
+    _state.setCurrentView('mindmap');
+  });
+
+  test('a dropped tick is no longer the next one', () => {
+    setUpTicks({}, {});
+
+    setStatus(pickRepresentativeTick('a1', true), 'dropped');
+
+    expect(findNode('t1').dropped).toBe(true);
+    expect(nextOpenTick(getTickInfo(findNode('a1')).ticks).id).toBe('t2');
+    expect(pickRepresentativeTick('a1', true)).toBe('t2');
+  });
+
+  test('done after a drop closes the open tick and leaves the dropped one', () => {
+    setUpTicks({}, {});
+
+    setStatus(pickRepresentativeTick('a1', true), 'dropped');
+    setStatus(pickRepresentativeTick('a1', true), 'done');
+
+    expect(findNode('t1').dropped).toBe(true);
+    expect(findNode('t2').done).toBe(true);
+    expect(findNode('a1').done).toBe(true);
+  });
+
+  test('the Any day row acts on its own ticks, not on a pinned one', () => {
+    setUpTicks({ dayIndex: 1 }, {});
+    _state.setAgendaTickCtx({ parentId: 'a1', specificTickId: null, anyDay: true });
+
+    expect(pickRepresentativeTick('a1', true)).toBe('t2');
+  });
+
+  test('a dropped tick is a row of the Dropped group and can be taken back', () => {
+    setUpTicks({}, {});
+    setStatus('t1', 'dropped');
+    Object.assign(findNode('t1'), droppedOn(3));
+
+    const rows = droppedRows(3);
+    expect(rows.map(r => r.id)).toEqual(['t1']);
+    expect(rows[0].node.id).toBe('a1');
+    expect(rows[0].tickRecord).toMatchObject({ position: 1, total: 2 });
+
+    setStatus('t1', 'undropped');
+    expect(droppedRows(3)).toEqual([]);
+  });
+
+  test('dropping the last open tick leaves one row, the task', () => {
+    setUpTicks({}, {});
+    setStatus('t1', 'dropped');
+    setStatus('t2', 'dropped');
+    ['a1', 't1', 't2'].forEach(id => Object.assign(findNode(id), droppedOn(3)));
+
+    expect(droppedRows(3).map(r => r.id)).toEqual(['a1']);
+  });
+
+  test('the menu of a tick row follows that tick', () => {
+    setUpTicks({ dayIndex: 1 }, droppedOn(3));
+
+    _state.setAgendaTickCtx({ parentId: 'a1', specificTickId: 't1' });
+    showContextMenu(100, 100, 'a1');
+    expect(['ctx-done', 'ctx-dropped', 'ctx-undone'].map(isVisible)).toEqual([true, true, false]);
+
+    _state.setAgendaTickCtx({ parentId: 'a1', specificTickId: 't2' });
+    showContextMenu(100, 100, 'a1');
+    expect(['ctx-done', 'ctx-dropped', 'ctx-undone'].map(isVisible)).toEqual([false, false, true]);
   });
 });
