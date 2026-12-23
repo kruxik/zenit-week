@@ -259,7 +259,7 @@ The bridge spec (`docs/specs/agent-bridge.md`, section 8) gains one resource and
 |---|---|---|
 | 1 | `open_vision` (new) | Navigation, like `open_week`: `switchView('vision')`, no undo entry. Required before any write to a vision node, exactly as `open_week` is required before writing a non-current week. Returns the projection. |
 | 2 | `open_week` | Unchanged, and it also leaves the Vision: it ends on the Mindmap with the week in view. |
-| 3 | `add_task` | On a vision branch id (the page resolves which record the branch belongs to): creates an intention. `days` or an `Nx` label with a vision branch is refused with `bad_args`, message naming the Vision. Requires the Vision in view, else `not_in_view` with the hint to call `open_vision`. |
+| 3 | `add_task` | On a vision branch id (the page resolves which record the branch belongs to): creates an intention. `days` or an `(Nx)` label with a vision branch is refused with `bad_args`, message naming the Vision. Requires the Vision in view, else `not_in_view` with the hint to call `open_vision`. |
 | 4 | `rename_task`, `set_priority`, `set_comment`, `delete_task` | Work on a vision node id when the Vision is in view; `not_in_view` otherwise. Rename is literal (no label magic). |
 | 5 | `set_status` | On a vision node accepts `dropped` (let go), `achieved` (a goal reached) and `undone` (take back either) only; `done`, `unplanned`, `planned` return `wrong_type` with the message that the Vision has no done. `achieved` on an intention without a horizon (own or inherited) returns `wrong_type` naming the horizon and `set_horizon`; on a week it returns `wrong_type`. Achieved on an achieved node is a no-op. |
 | 6 | `set_horizon` (new) | `id`, `horizon` in `3m, 12m, someday, none` (`year` answers `bad_args`). Same no-op rule as `set_priority`. |
@@ -359,7 +359,7 @@ Manual: drag, zoom, pan, collapse badge, focus and Esc, comment editor round tri
 | 2 | First open on a fresh, signed-out device shows the week's branches, empty; first open on a second signed-in device shows the first device's vision, not a seed. |
 | 3 | Add, rename, comment, priority, drag, reorder, branch add / colour / side flip, delete all work on the Vision and survive reload, a second tab and a second device. |
 | 4 | `X` on an intention lets it go (Dropped drawing, *Let go* toast); `U` takes it back; `D` achieves a goal with a horizon (trophy, date, *Achieved* toast, next-step offer) and does nothing on an intention without one. |
-| 5 | A label `Pushups 10x` on the Vision is a literal label with no children. |
+| 5 | A label `Pushups (10x)` on the Vision is a literal label with no children. |
 | 6 | Horizon shows as a badge icon, is set from the menu and the bridge, merges across devices. |
 | 7 | Collapse hides the subtree with a correct count, takes no undo entry, syncs as layout; Focus fits the branch, folds and dims the rest, Esc clears it. |
 | 8 | A comment on an intention opens and saves through the one comment editor, as on a week. |

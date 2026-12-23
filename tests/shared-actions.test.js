@@ -41,7 +41,7 @@ beforeEach(() => {
 
 describe('createTask', () => {
   test('an Nx label makes one activity with N tick leaves and no undo entry', () => {
-    const node = createTask(branchId(), 'Pushups 10x');
+    const node = createTask(branchId(), 'Pushups (10x)');
     expect(node.type).toBe('activity');
     expect(node.parent).toBe(branchId());
     expect(findNode(branchId()).children).toContain(node.id);
@@ -69,7 +69,7 @@ describe('createTask', () => {
   });
 
   test('refuses a parent that cannot take a child', () => {
-    const task = createTask(branchId(), 'Squats 3x');
+    const task = createTask(branchId(), 'Squats (3x)');
     const tick = childrenOf(task.id)[0];
     expect(createTask(tick.id, 'nope')).toBeNull();
     expect(createTask('missing', 'nope')).toBeNull();
@@ -86,7 +86,7 @@ describe('applyLabelEdit', () => {
 
   test('a rename to Nx turns a plain task into ticks', () => {
     const id = addActivity('Plank');
-    applyLabelEdit(id, 'Plank 3x');
+    applyLabelEdit(id, 'Plank (3x)');
     expect(getTickInfo(findNode(id)).total).toBe(3);
   });
 });

@@ -128,7 +128,7 @@ Each week is one such object, keyed in storage by ISO week (`YYYY-WW`).
 | `center` | Virtual root (the week label itself). |
 | `branch` | User-managed top-level category. Defaults to *Work*, *Family*, *Me*. Can be added or deleted; one must always remain. |
 | `activity` | A user-created task. May have `counter` children. |
-| `counter` | Auto-created when an activity label matches the `Nx` pattern (e.g. `Pushups 10x`). Tracks `val` / `max`, with `ticks` recording each increment. |
+| `counter` | Auto-created when an activity label matches the `(Nx)` pattern (e.g. `Pushups (10x)`). Tracks `val` / `max`, with `ticks` recording each increment. |
 
 `BRANCH_CONFIG` maps a branch id to `{ side: 'left' | 'right' }`, controlling radial layout placement.
 

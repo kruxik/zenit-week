@@ -118,7 +118,7 @@ The Vision is the user's long view: a mind map of intentions, with life areas as
 | `open_week` | Shows a week in the app, creating it if absent. Also leaves the Vision. |
 | `open_vision` | Shows the Vision. Required before writing to an intention. |
 | `show_task` | "Show me": brings the browser to the front (macOS), opens the week or the Vision holding the task, zooms in on it and pulses it. |
-| `add_task` | Adds a task to a branch, optionally under a parent, with days, priority, a comment and, on a week, the Vision intention it serves (`vision`). A label like "Pushups 10x" makes 10 ticks. |
+| `add_task` | Adds a task to a branch, optionally under a parent, with days, priority, a comment and, on a week, the Vision intention it serves (`vision`). A label like "Pushups (10x)" makes 10 ticks. |
 | `rename_task` | Renames a task. |
 | `move_task` | Moves a task with its sub-tasks under another task or to a branch, at an index, as a drag does. Keeps ids, status, days, ticks and comments; use it instead of delete and re-add. Week or Vision. |
 | `set_status` | Marks a task done, undone, dropped, unplanned or planned. On the Vision only dropped (let go), achieved (a goal reached: only an intention with a horizon) and undone (take back). |
@@ -162,7 +162,7 @@ Read-only resources:
 
 Every tool and resource above also takes `app` (see "Production and a dev copy side by side").
 
-On the Vision, `set_days`, `tick_task`, `set_reusable`, `send_to_date` and the transfers answer `wrong_type`, and `add_task` refuses days and an `Nx` label: an intention has no days, repetitions or done.
+On the Vision, `set_days`, `tick_task`, `set_reusable`, `send_to_date` and the transfers answer `wrong_type`, and `add_task` refuses days and an `(Nx)` label: an intention has no days, repetitions or done.
 
 ## Security
 

@@ -95,9 +95,9 @@ describe('nodeDisplayLabel', () => {
   });
 
   test('activity keeps its text and localizes only the day group', () => {
-    const a = mkActivity('a1', 'work', 'work', { label: 'Gym 3x (mo)' });
+    const a = mkActivity('a1', 'work', 'work', { label: 'Gym (3x) (mo)' });
     setUp([mkBranch('work', ['a1']), a], 'cs');
-    expect(nodeDisplayLabel(a)).toBe('Gym 3x (Po)');
+    expect(nodeDisplayLabel(a)).toBe('Gym (3x) (Po)');
   });
 
   test('storage is never mutated by display', () => {

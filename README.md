@@ -30,7 +30,7 @@ No account is required. No cookies, only anonymous visit counts. Your data never
 - **Week navigation** - a week bar with prev/next arrows, the week's date range, and a click on the label to jump back to the current week.
 - **View levels - Rocks, Pebbles, Sand:** zoom out to just the big rocks, fade out deep detail with pebbles, or reveal everything with sand.
 - **Priorities (Normal / High / Critical):** scale layout space and visual weight; cascade to children automatically.
-- **Counters** - type `Nx` in any task name to track progress (e.g. *Pushups 10x*); click to increment, every tick is timestamped.
+- **Counters** - type `(Nx)` in any task name to track progress (e.g. *Pushups (10x)*); click to increment, every tick is timestamped.
 - **Day indicators** - append `(mo, we, fr)` to a task to schedule it for those days (Czech tokens `po, út, st, čt, pá, so, ne` also work). Ranges work too - `(mo-we)`. `daily` schedules all seven days and auto-adds a 7-counter, `(today)` / `(tomorrow)` freeze to the real weekday on save, and `(now)` also pins the task to the top of today's agenda.
 - **Comments** - attach a note to any activity; a badge on the node and in the agenda opens it.
 - **Reusable tasks** - flag tasks that repeat every week; *Transfer Reusable* copies them forward with counters reset. *Disposable* clears the flag again.

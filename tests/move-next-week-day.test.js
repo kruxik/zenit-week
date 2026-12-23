@@ -73,7 +73,7 @@ describe('moveNodeToWeek - day option', () => {
   });
 
   it('sets the day of a moved tick', async () => {
-    seed('Pushups 2x', ['t1', 't2'], [tick('t1', 1), tick('t2', 2)]);
+    seed('Pushups (2x)', ['t1', 't2'], [tick('t1', 1), tick('t2', 2)]);
     await moveNodeToWeek('t1', { day: 2 });
     const moved = readNext().nodes.find(n => n.prevId === 't1');
     expect(moved.tickChild).toBe(true);
@@ -81,7 +81,7 @@ describe('moveNodeToWeek - day option', () => {
   });
 
   it('leaves a tick with no day unchanged on Any', async () => {
-    seed('Pushups 2x', ['t1', 't2'], [tick('t1', 1), tick('t2', 2)]);
+    seed('Pushups (2x)', ['t1', 't2'], [tick('t1', 1), tick('t2', 2)]);
     await moveNodeToWeek('t1', { day: null });
     const moved = readNext().nodes.find(n => n.prevId === 't1');
     expect(moved.dayIndex).toBeUndefined();

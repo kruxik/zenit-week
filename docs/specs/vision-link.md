@@ -165,7 +165,7 @@ Context menu on an open vision intention: *Add to this week* / *Přidat do týdn
 | 1 | `switchView('mindmap')` first, so invariant R1 of the vision spec holds and the write is an ordinary week edit. The week is the one the week bar is on (`currentWeekKey`). |
 | 2 | Pick the week branch whose folded label equals the folded label of the intention's vision branch; if none matches, the first branch of the week. |
 | 3 | Create a task there with the intention's label (first line only when the label has a line break) and `vision` set to the intention's id, in one week undo step, then reveal and pulse it the way `show_task` does. |
-| 4 | Label magic applies as for any week task. A day or `Nx` token inside an intention's label is therefore interpreted; that is accepted. |
+| 4 | Label magic applies as for any week task. A day or `(Nx)` token inside an intention's label is therefore interpreted; that is accepted. |
 
 ### 5.4 Stats
 

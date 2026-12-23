@@ -180,7 +180,7 @@ describe('M3: only on creation, only when nothing else gives a link', () => {
   });
 
   it('a branch and a tick leaf never take it', () => {
-    const t = created('work', 'Run 3x');
+    const t = created('work', 'Run (3x)');
     expect(t.vision).toBe('v1');
     const leaves = t.children.map(findNode);
     expect(leaves.length).toBe(3);

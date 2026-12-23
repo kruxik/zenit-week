@@ -83,9 +83,9 @@ describe('inert week-only functions', () => {
 });
 
 describe('label magic is off', () => {
-  it('"Run 3x" stays a literal label with no tick leaves', () => {
-    const n = createTask('nvb1', 'Pushups 10x');
-    expect(n.label).toBe('Pushups 10x');
+  it('"Run (3x)" stays a literal label with no tick leaves', () => {
+    const n = createTask('nvb1', 'Pushups (10x)');
+    expect(n.label).toBe('Pushups (10x)');
     expect(n.children).toEqual([]);
     expect(_state.get().nodes.some(x => x.tickChild)).toBe(false);
   });
@@ -98,8 +98,8 @@ describe('label magic is off', () => {
   });
 
   it('a rename is literal too, relative-day tokens included', () => {
-    applyLabelEdit('k1', 'Visit tomorrow 3x');
-    expect(node('k1').label).toBe('Visit tomorrow 3x');
+    applyLabelEdit('k1', 'Visit tomorrow (3x)');
+    expect(node('k1').label).toBe('Visit tomorrow (3x)');
     expect(node('k1').children).toEqual([]);
   });
 });

@@ -262,7 +262,7 @@ describe('dayFilterMatches - unscheduled filter', () => {
 describe('dayFilterMatches - tick children', () => {
   function pushups(tickDays) {
     const b = mkBranch('b1');
-    const a = mkActivity('a1', 'b1', 'b1', { label: 'Pushups 3x' });
+    const a = mkActivity('a1', 'b1', 'b1', { label: 'Pushups (3x)' });
     const ticks = tickDays.map((day, i) => mkTickChild('t' + (i + 1), 'a1', 'b1', i + 1, day));
     a.children = ticks.map(t => t.id);
     b.children = ['a1'];

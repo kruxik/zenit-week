@@ -633,9 +633,9 @@ describe('dispatch', () => {
 });
 
 describe('one call, one undo entry', () => {
-  test('add_task Pushups 10x: ten ticks, one entry, undo restores, redo reapplies', async () => {
+  test('add_task Pushups (10x): ten ticks, one entry, undo restores, redo reapplies', async () => {
     const before = weekJson();
-    const task = await call('add_task', { branch: branchId(), label: 'Pushups 10x' });
+    const task = await call('add_task', { branch: branchId(), label: 'Pushups (10x)' });
     expect(task.ticks).toEqual({ done: 0, total: 10 });
     expect(task.label).toBe('Pushups');
     expect(undoDepth()).toBe(1);
@@ -661,7 +661,7 @@ describe('one call, one undo entry', () => {
   });
 
   test('tick_task n=3 is one entry; too many is refused whole', async () => {
-    const task = await call('add_task', { branch: branchId(), label: 'Squats 4x' });
+    const task = await call('add_task', { branch: branchId(), label: 'Squats (4x)' });
     const depth = undoDepth();
     const r = await call('tick_task', { id: task.id, n: 3 });
     expect(r.ticks).toEqual({ done: 3, total: 4 });
@@ -728,7 +728,7 @@ describe('one call, one undo entry', () => {
 describe('tool rules', () => {
   test('days with an Nx label and relative days are refused, leaving nothing', async () => {
     const b = branchId();
-    expect(await codeOf(call('add_task', { branch: b, label: 'Pushups 10x', days: [1] }))).toBe('bad_args');
+    expect(await codeOf(call('add_task', { branch: b, label: 'Pushups (10x)', days: [1] }))).toBe('bad_args');
     expect(await codeOf(call('add_task', { branch: b, label: 'Call (tomorrow)' }))).toBe('bad_args');
     expect(await codeOf(call('rename_task', { id: addActivity('A'), label: 'A (today)' }))).toBe('bad_args');
     expect(undoDepth()).toBe(0);
@@ -769,7 +769,7 @@ describe('tool rules', () => {
   });
 
   test('set_days replaces the days and says when ticks went', async () => {
-    const task = await call('add_task', { branch: branchId(), label: 'Plank 3x' });
+    const task = await call('add_task', { branch: branchId(), label: 'Plank (3x)' });
     const r = await call('set_days', { id: task.id, days: [2, 4] });
     expect(r.days).toEqual([2, 4]);
     expect(r.ticks).toBeNull();
@@ -815,7 +815,7 @@ describe('move_task', () => {
     const [b1, b2] = branches();
     const parent = addActivity('Project', { reusable: true, priority: 'high', comments: '# Why\nBecause.' }, b1);
     const done = addActivity('Draft', { done: true, doneAt: '2026-11-03T08:00:00.000Z' }, parent);
-    const ticks = await call('add_task', { branch: b1, label: 'Pushups 3x', parent });
+    const ticks = await call('add_task', { branch: b1, label: 'Pushups (3x)', parent });
     await call('tick_task', { id: ticks.id, n: 1 });
     const ticksBefore = findNode(ticks.id).children.slice();
     const daysTask = await call('add_task', { branch: b1, label: 'Run', parent, days: [1, 3] });
@@ -886,7 +886,7 @@ describe('move_task', () => {
     const b = branchId();
     const top = addActivity('Top', {}, b);
     const mid = addActivity('Mid', {}, top);
-    const ticks = await call('add_task', { branch: b, label: 'Sit-ups 2x' });
+    const ticks = await call('add_task', { branch: b, label: 'Sit-ups (2x)' });
     const tick = findNode(ticks.id).children[0];
     const depth = undoDepth();
     const before = weekJson();
@@ -1049,7 +1049,7 @@ describe('week lock', () => {
     };
     try {
       const b = branchId();
-      const task = await call('add_task', { branch: b, label: 'Squats 3x' });
+      const task = await call('add_task', { branch: b, label: 'Squats (3x)' });
       const plain = await call('add_task', { branch: b, label: 'Plain' });
       await call('rename_task', { id: plain.id, label: 'Plain two' });
       await call('set_status', { id: plain.id, status: 'done' });
@@ -1205,7 +1205,7 @@ describe('vision', () => {
   test('add_task refuses days and Nx on the Vision; a relative word is just text', async () => {
     await call('open_vision', {});
     await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'Run', days: [1] }))).resolves.toBe('bad_args');
-    await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'Pushups 10x' }))).resolves.toBe('bad_args');
+    await expect(codeOf(call('add_task', { branch: 'nvb1', label: 'Pushups (10x)' }))).resolves.toBe('bad_args');
     const t = await call('add_task', { branch: 'nvb1', label: 'Call home tomorrow' });
     expect(t.label).toBe('Call home tomorrow');
   });
@@ -1229,18 +1229,18 @@ describe('vision', () => {
 
   test('rename is literal', async () => {
     await call('open_vision', {});
-    await call('rename_task', { id: 'nv1', label: 'Run (mo) 3x' });
-    expect(node('nv1').label).toBe('Run (mo) 3x');
+    await call('rename_task', { id: 'nv1', label: 'Run (mo) (3x)' });
+    expect(node('nv1').label).toBe('Run (mo) (3x)');
     expect(node('nv1').children).toEqual([]);
   });
 
   test('rename_branch is literal, one vision undo entry; the same label is a no-op', async () => {
     await expect(codeOf(call('rename_branch', { branch: 'nvb1', label: 'x' }))).resolves.toBe('not_in_view');
     await call('open_vision', {});
-    expect(await call('rename_branch', { branch: 'nvb1', label: 'Sea 3x (mo)' })).toEqual({ id: 'nvb1', label: 'Sea 3x (mo)' });
-    expect(node('nvb1').label).toBe('Sea 3x (mo)');
+    expect(await call('rename_branch', { branch: 'nvb1', label: 'Sea (3x) (mo)' })).toEqual({ id: 'nvb1', label: 'Sea (3x) (mo)' });
+    expect(node('nvb1').label).toBe('Sea (3x) (mo)');
     expect(visionUndo()).toBe(1);
-    await call('rename_branch', { branch: 'nvb1', label: 'Sea 3x (mo)' });
+    await call('rename_branch', { branch: 'nvb1', label: 'Sea (3x) (mo)' });
     expect(visionUndo()).toBe(1);
   });
 
@@ -1601,7 +1601,7 @@ describe('vision', () => {
       setActivityDays(run, new Set([1]));
       setActivityDays(addActivity('Gym'), new Set([2, 3]));
       const leaf = _state.get().nodes.find(n => n.dayChild);
-      const pushups = await call('add_task', { branch: branchId(), label: 'Pushups 3x' });
+      const pushups = await call('add_task', { branch: branchId(), label: 'Pushups (3x)' });
       const tick = _state.get().nodes.find(n => n.tickChild);
       const parent = addActivity('Old');
       const counter = genId();
@@ -1732,13 +1732,13 @@ describe('vision', () => {
       // The week in view is today's week (so it never leaves the window) and unsaved here.
       const WK = wkey(0);
       _state.setWeekKey(WK);
-      const parent = addActivity('Pushups 3x', { vision: 'nv2' });
+      const parent = addActivity('Pushups (3x)', { vision: 'nv2' });
       addActivity('1', { tickChild: true, tickIndex: 1, done: true, doneAt: doneAt(0, '09') }, parent);
       addActivity('2', { tickChild: true, tickIndex: 2, done: true, doneAt: doneAt(0, '10') }, parent);
       const r = await call('vision_activity', { id: 'nv2', weeks: 6 });
       expect(r.intentions[0].done).toEqual([
-        { week: WK, label: 'Pushups 3x', doneAt: doneAt(0, '10'), taskId: parent },
-        { week: WK, label: 'Pushups 3x', doneAt: doneAt(0, '09'), taskId: parent },
+        { week: WK, label: 'Pushups (3x)', doneAt: doneAt(0, '10'), taskId: parent },
+        { week: WK, label: 'Pushups (3x)', doneAt: doneAt(0, '09'), taskId: parent },
       ]);
       expect(_state.getWeekKey()).toBe(WK);
       expect(_state.getMapKind()).toBe('week');

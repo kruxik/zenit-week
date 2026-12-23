@@ -727,11 +727,11 @@ describe('Materialisation on week open', () => {
   });
 
   it('lets the day win over an Nx label, as a hand-typed "(we)" would', () => {
-    seed(entry({ label: 'Pushups 10x' }));
+    seed(entry({ label: 'Pushups (10x)' }));
     const data = week();
     materialiseWeek(WK, data);
     const node = data.nodes.find(n => n.schedId === 's1');
-    expect(node.label).toBe('Pushups 10x (We)');
+    expect(node.label).toBe('Pushups (10x) (We)');
     expect(data.nodes.filter(n => n.tickChild)).toEqual([]);
   });
 

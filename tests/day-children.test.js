@@ -218,9 +218,9 @@ describe('commitEdit - day-child creation', () => {
 
   test('Nx + single day (mo): one day leaf, no counter, Nx kept in label', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 10x (mo)', true);
+    triggerCommitEdit(id, 'Pushups (10x) (mo)', true);
     const node = findNode(id);
-    expect(node.label).toBe('Pushups 10x');
+    expect(node.label).toBe('Pushups (10x)');
     const kids = node.children.map(findNode);
     expect(kids).toHaveLength(1);
     expect(kids[0].dayChild).toBe(true);
@@ -228,9 +228,9 @@ describe('commitEdit - day-child creation', () => {
 
   test('Nx + 2 day indicators: day-children created, counter removed, Nx kept in label', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 10x (mo, fr)', true);
+    triggerCommitEdit(id, 'Pushups (10x) (mo, fr)', true);
     const node = findNode(id);
-    expect(node.label).toBe('Pushups 10x');
+    expect(node.label).toBe('Pushups (10x)');
     const kids = node.children.map(findNode);
     expect(kids).toHaveLength(2);
     expect(kids.every(k => k.dayChild === true)).toBe(true);
@@ -239,7 +239,7 @@ describe('commitEdit - day-child creation', () => {
 
   test('Nx pattern alone creates tick-children and strips Nx from label', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 10x', true);
+    triggerCommitEdit(id, 'Pushups (10x)', true);
     const node = findNode(id);
     expect(node.label).toBe('Pushups');
     const kids = node.children.map(findNode);
@@ -278,16 +278,16 @@ describe('commitEdit - day-child creation', () => {
   });
 
   test('re-edit Nx-only label on node with existing day-children switches to tick-children mode', () => {
-    // First save: "Pushups 10x (mo, we)" → label "Pushups 10x" + day children
+    // First save: "Pushups (10x) (mo, we)" → label "Pushups (10x)" + day children
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 10x (mo, we)', true);
+    triggerCommitEdit(id, 'Pushups (10x) (mo, we)', true);
     let node = findNode(id);
-    expect(node.label).toBe('Pushups 10x');
+    expect(node.label).toBe('Pushups (10x)');
     expect(node.children.map(findNode).filter(k => k.dayChild)).toHaveLength(2);
 
     // Re-edit with Nx only (no day tokens) - user is switching modes:
     // day-children drop, tick-children (1..10) take their place, Nx stripped.
-    triggerCommitEdit(id, 'Pushups 10x');
+    triggerCommitEdit(id, 'Pushups (10x)');
     node = findNode(id);
     expect(node.label).toBe('Pushups');
     const kids = node.children.map(findNode);
@@ -298,7 +298,7 @@ describe('commitEdit - day-child creation', () => {
 
   test('existing counter removed when 2+ day pattern added', () => {
     const b = mkBranch('work', ['a1']);
-    const a = mkActivity('a1', 'work', 'work', { label: 'Pushups 10x', children: ['c1'] });
+    const a = mkActivity('a1', 'work', 'work', { label: 'Pushups (10x)', children: ['c1'] });
     const counter = mkCounter('c1', 'a1', 'work', 3, 10);
     setUp([b, a, counter]);
     triggerCommitEdit('a1', 'Pushups (mo, fr)');
@@ -393,13 +393,13 @@ describe('migrateDayCounters', () => {
     const data = {
       nodes: [
         mkBranch('work', ['a1']),
-        mkActivity('a1', 'work', 'work', { label: 'Pushups 10x', children: ['c1'] }),
+        mkActivity('a1', 'work', 'work', { label: 'Pushups (10x)', children: ['c1'] }),
         mkCounter('c1', 'a1', 'work', 0, 10),
       ],
     };
     migrateDayCounters(data);
     expect(data.nodes.find(n => n.id === 'c1')).toBeDefined(); // counter untouched
-    expect(data.nodes.find(n => n.id === 'a1').label).toBe('Pushups 10x');
+    expect(data.nodes.find(n => n.id === 'a1').label).toBe('Pushups (10x)');
   });
 
   test('migrated parent done is reset to false', () => {

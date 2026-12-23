@@ -57,9 +57,9 @@ function tickKids(nodeId) {
 // ─── Creation ────────────────────────────────────────────────────────────────
 
 describe('applyMagicLabel - tick-children creation', () => {
-  test('"Pushups 3x" creates 3 tick-children labelled 1..3', () => {
+  test('"Pushups (3x)" creates 3 tick-children labelled 1..3', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
 
     const parent = findNode(id);
     expect(parent.label).toBe('Pushups');
@@ -73,20 +73,45 @@ describe('applyMagicLabel - tick-children creation', () => {
 
   test('1x does not create tick-children (threshold N >= 2)', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 1x', true);
+    triggerCommitEdit(id, 'Pushups (1x)', true);
     expect(tickKids(id)).toHaveLength(0);
+  });
+
+  test('a bare count is plain text: only the bracketed form makes ticks', () => {
+    for (const label of ['Pushups 3x', 'Buy 2x4 planks', 'Read (v3x) notes', 'Run (3x a week)']) {
+      const id = setupWithActivity('');
+      triggerCommitEdit(id, label, true);
+      expect(tickKids(id)).toHaveLength(0);
+      expect(findNode(id).label).toBe(label);
+    }
+  });
+
+  test('the count group is read anywhere, in any case and with inner spaces', () => {
+    for (const label of ['(3x) Pushups', 'Pushups (3X)', 'Pushups ( 3 x )', 'Pushups(3x)']) {
+      const id = setupWithActivity('');
+      triggerCommitEdit(id, label, true);
+      expect(tickKids(id)).toHaveLength(3);
+      expect(findNode(id).label).toBe('Pushups');
+    }
+  });
+
+  test('a bare number next to the group stays in the label', () => {
+    const id = setupWithActivity('');
+    triggerCommitEdit(id, 'Zoom 10x lens (2x)', true);
+    expect(tickKids(id)).toHaveLength(2);
+    expect(findNode(id).label).toBe('Zoom 10x lens');
   });
 
   test('N is capped at 100 - anything higher silently clamps', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 250x', true);
+    triggerCommitEdit(id, 'Pushups (250x)', true);
     expect(tickKids(id)).toHaveLength(100);
     expect(findNode(id).label).toBe('Pushups');
   });
 
   test('100x creates exactly 100 ticks (boundary)', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 100x', true);
+    triggerCommitEdit(id, 'Pushups (100x)', true);
     expect(tickKids(id)).toHaveLength(100);
   });
 
@@ -96,7 +121,7 @@ describe('applyMagicLabel - tick-children creation', () => {
       label: '', priority: 'high', reusable: true, unplanned: true,
     });
     setUp([b, a]);
-    triggerCommitEdit('a1', 'Pushups 3x', true);
+    triggerCommitEdit('a1', 'Pushups (3x)', true);
 
     const ticks = tickKids('a1');
     expect(ticks.every(t => t.priority === 'high')).toBe(true);
@@ -110,8 +135,8 @@ describe('applyMagicLabel - tick-children creation', () => {
 describe('applyMagicLabel - tick-children grow / shrink', () => {
   test('editing 3x → 5x adds tickIndex 4 and 5', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
-    triggerCommitEdit(id, 'Pushups 5x');
+    triggerCommitEdit(id, 'Pushups (3x)', true);
+    triggerCommitEdit(id, 'Pushups (5x)');
 
     const ticks = tickKids(id);
     expect(ticks).toHaveLength(5);
@@ -120,8 +145,8 @@ describe('applyMagicLabel - tick-children grow / shrink', () => {
 
   test('editing 5x → 2x removes highest tickIndices first', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 5x', true);
-    triggerCommitEdit(id, 'Pushups 2x');
+    triggerCommitEdit(id, 'Pushups (5x)', true);
+    triggerCommitEdit(id, 'Pushups (2x)');
 
     const ticks = tickKids(id);
     expect(ticks).toHaveLength(2);
@@ -130,12 +155,12 @@ describe('applyMagicLabel - tick-children grow / shrink', () => {
 
   test('grow preserves existing done-state on kept tickIndices', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     // Mark tick 2 done
     const tick2 = tickKids(id).find(t => t.tickIndex === 2);
     setStatus(tick2.id, 'done');
 
-    triggerCommitEdit(id, 'Pushups 5x');
+    triggerCommitEdit(id, 'Pushups (5x)');
     const ticks = tickKids(id);
     expect(ticks).toHaveLength(5);
     expect(ticks.find(t => t.tickIndex === 2).done).toBe(true);
@@ -143,9 +168,9 @@ describe('applyMagicLabel - tick-children grow / shrink', () => {
   });
 
   test('renaming parent without Nx preserves tick-children', () => {
-    // "Clean 3x" → "Clean" + 3 ticks. Then rename to "Clean house" - ticks stay.
+    // "Clean (3x)" → "Clean" + 3 ticks. Then rename to "Clean house" - ticks stay.
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Clean 3x', true);
+    triggerCommitEdit(id, 'Clean (3x)', true);
     const initialTickIds = tickKids(id).map(t => t.id);
     expect(initialTickIds).toHaveLength(3);
 
@@ -157,7 +182,7 @@ describe('applyMagicLabel - tick-children grow / shrink', () => {
 
   test('rename preserves done-state of individual ticks', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Clean 3x', true);
+    triggerCommitEdit(id, 'Clean (3x)', true);
     const tick2 = tickKids(id).find(t => t.tickIndex === 2);
     setStatus(tick2.id, 'done');
 
@@ -171,7 +196,7 @@ describe('applyMagicLabel - tick-children grow / shrink', () => {
 describe('tick-children done cascade', () => {
   test('marking every tick done promotes parent to done', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     const ticks = tickKids(id);
 
     ticks.forEach(t => setStatus(t.id, 'done'));
@@ -180,24 +205,24 @@ describe('tick-children done cascade', () => {
 
   test('growing tick count on done parent demotes parent back to undone', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 2x', true);
+    triggerCommitEdit(id, 'Pushups (2x)', true);
     tickKids(id).forEach(t => setStatus(t.id, 'done'));
     expect(findNode(id).done).toBe(true);
 
-    triggerCommitEdit(id, 'Pushups 4x');
+    triggerCommitEdit(id, 'Pushups (4x)');
     expect(findNode(id).done).toBe(false);
   });
 
   test('shrinking so remaining ticks are all done promotes parent', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 4x', true);
+    triggerCommitEdit(id, 'Pushups (4x)', true);
     const ticks = tickKids(id);
     // Mark only ticks 1 and 2 done
     setStatus(ticks[0].id, 'done');
     setStatus(ticks[1].id, 'done');
     expect(findNode(id).done).toBe(false);
 
-    triggerCommitEdit(id, 'Pushups 2x');
+    triggerCommitEdit(id, 'Pushups (2x)');
     expect(findNode(id).done).toBe(true);
   });
 });
@@ -207,10 +232,10 @@ describe('tick-children done cascade', () => {
 describe('tick-children vs day-children', () => {
   test('adding multi-day token to Nx node drops tick-children', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     expect(tickKids(id)).toHaveLength(3);
 
-    triggerCommitEdit(id, 'Pushups 3x (mo, we)');
+    triggerCommitEdit(id, 'Pushups (3x) (mo, we)');
     expect(tickKids(id)).toHaveLength(0);
     const dayKids = findNode(id).children.map(findNode).filter(c => c.dayChild);
     expect(dayKids).toHaveLength(2);
@@ -218,23 +243,23 @@ describe('tick-children vs day-children', () => {
 
   test('Nx + single day token does NOT create tick-children', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x (mo)', true);
+    triggerCommitEdit(id, 'Pushups (3x) (mo)', true);
     expect(tickKids(id)).toHaveLength(0);
   });
 
   test('day-children → Nx mode switch: drops days, creates ticks', () => {
-    // Sequence: "Pushups 3x" → ticks
+    // Sequence: "Pushups (3x)" → ticks
     //         → "Pushups (mo, we)" → days replace ticks
-    //         → "Pushups 3x" → ticks should replace days (regression)
+    //         → "Pushups (3x)" → ticks should replace days (regression)
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     expect(tickKids(id)).toHaveLength(3);
 
     triggerCommitEdit(id, 'Pushups (mo, we)');
     expect(tickKids(id)).toHaveLength(0);
     expect(findNode(id).children.map(findNode).filter(c => c.dayChild)).toHaveLength(2);
 
-    triggerCommitEdit(id, 'Pushups 3x');
+    triggerCommitEdit(id, 'Pushups (3x)');
     const ticks = tickKids(id);
     expect(ticks).toHaveLength(3);
     expect(ticks.map(t => t.tickIndex)).toEqual([1, 2, 3]);
@@ -247,8 +272,8 @@ describe('tick-children vs day-children', () => {
     triggerCommitEdit(id, 'Pushups (mo, we)', true);
     expect(findNode(id).children.map(findNode).filter(c => c.dayChild)).toHaveLength(2);
 
-    triggerCommitEdit(id, 'Pushups 3x (mo, we)');
-    expect(findNode(id).label).toBe('Pushups 3x'); // day group stripped
+    triggerCommitEdit(id, 'Pushups (3x) (mo, we)');
+    expect(findNode(id).label).toBe('Pushups (3x)'); // day group stripped
     expect(findNode(id).children.map(findNode).filter(c => c.dayChild)).toHaveLength(2);
     expect(tickKids(id)).toHaveLength(0); // day wins
   });
@@ -273,7 +298,7 @@ describe('legacy counter coexistence', () => {
     const counter = mkCounter('c1', 'a1', 'work', 2, 5);
     setUp([b, a, counter]);
 
-    triggerCommitEdit('a1', 'Pushups 3x');
+    triggerCommitEdit('a1', 'Pushups (3x)');
     const parent = findNode('a1');
     expect(getCounterChild(parent)).toBeNull();
     expect(tickKids('a1')).toHaveLength(3);
@@ -286,13 +311,13 @@ describe('legacy counter coexistence', () => {
 describe('agenda integration - tick-children parent', () => {
   test('parent activity with tick-children is treated as a leaf-activity', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     expect(isLeafActivity(findNode(id))).toBe(true);
   });
 
   test('getTickInfo returns done/total counts', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     setStatus(tickKids(id)[0].id, 'done');
 
     const info = getTickInfo(findNode(id));
@@ -309,9 +334,9 @@ describe('agenda integration - tick-children parent', () => {
   });
 
   test('parent with mixed children (ticks + regular) appears as agenda row alongside the regular child', () => {
-    // Build: Pushups 3x  +  warmup (added via Tab as a regular sub-task)
+    // Build: Pushups (3x)  +  warmup (added via Tab as a regular sub-task)
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
 
     const nodes = _state.get().nodes;
     const warmup = mkActivity('warmup', id, 'work', { label: 'warmup' });
@@ -331,7 +356,7 @@ describe('agenda integration - tick-children parent', () => {
 
   test('tick-children never appear as their own agenda items', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
 
     // Parent activity appears in any-day items; ticks never individually
     const anyDay = getAnyDayItems().map(n => n.id);
@@ -355,7 +380,7 @@ describe('agenda integration - tick-children parent', () => {
 describe('layout - tick-children zigzag', () => {
   test('3 tick-children occupy alternating columns (zigzag x-positions)', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
 
     const positions = computeLayout();
     const ticks = tickKids(id);
@@ -368,7 +393,7 @@ describe('layout - tick-children zigzag', () => {
 
   test('regular sibling added to tick-children parent stacks below zigzag', () => {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
 
     // Inject a regular non-tick sibling under the tick-children parent.
     const parent = findNode(id);
@@ -389,7 +414,7 @@ describe('layout - tick-children zigzag', () => {
 describe('per-tick day scheduling', () => {
   function setup3x() {
     const id = setupWithActivity('');
-    triggerCommitEdit(id, 'Pushups 3x', true);
+    triggerCommitEdit(id, 'Pushups (3x)', true);
     return { id, ticks: tickKids(id) };
   }
 
