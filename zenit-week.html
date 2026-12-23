@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-uT1szuAd354E6/s1cPPPiT97a3EBW57kQjsc6PLnfGs='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-VuNtYDgUTAhvbTlArWWbhrvlkggf+ZiOnMehJFJlFl0=';
+               'sha256-g/utr69hcAjob4V/f9ZCQZ5PVFvpgD1MuA7PGjlPLrM=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -4227,6 +4227,21 @@ function isProductionHost(hostname) {
     font-size: var(--font-md);
     color: var(--text-secondary);
     line-height: 1.5;
+  }
+
+  /* A comment whose task went away while it was open: the text, to copy. */
+  .comment-lost-text {
+    margin-top: 12px;
+    padding: 8px;
+    max-height: 200px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   /* The calendar's repeat rows: a repeat is a date plus a rule, so the rule
@@ -9870,6 +9885,7 @@ async function _applySnapshot(raw) {
   Object.keys(BRANCH_CONFIG).forEach(b => { delete BRANCH_CONFIG[b]; });
   syncBranchConfig();
   rebuildNodeMap();
+  refreshOpenComment();
 
   renderIfVisible();
   if (currentView === 'agenda') renderAgenda();
@@ -13612,6 +13628,7 @@ async function syncScheduleFromDrive() {
     if (mergedHash !== localHash) {
       merged.crdtVersion = (merged.crdtVersion || 0) + 1;
       scheduleData = merged;
+      refreshOpenComment(); // a Later row's comment is the entry's
       await saveValueIDB(SCHEDULE_STORAGE_KEY, merged);
       if (currentView === 'agenda') renderAgenda();
     }
@@ -14790,6 +14807,12 @@ const TRANSLATIONS = {
     'comment.toggleItem':         'Toggle checklist item',
     'comment.openLink':           'Open link',
     'comment.openLinkTitle':      'Open this link?',
+    'comment.lost':               'This task is no longer here',
+    'comment.lostBody':           'It was moved or removed while its comment was open, so the comment cannot be saved. This is your text:',
+    'comment.lostCopy':           'Copy text',
+    'comment.lostDiscard':        'Discard',
+    'comment.lostCopied':         'Comment copied',
+    'comment.lostCopyFailed':     'Could not copy - select the text and copy it',
     'comment.fmtToggle':          'Formatting',
     'comment.fmtBold':            'Bold',
     'comment.fmtItalic':          'Italic',
@@ -15432,6 +15455,12 @@ const TRANSLATIONS = {
     'comment.toggleItem':         'Přepnout položku seznamu',
     'comment.openLink':           'Otevřít odkaz',
     'comment.openLinkTitle':      'Otevřít tento odkaz?',
+    'comment.lost':               'Tento úkol už tu není',
+    'comment.lostBody':           'Při otevřeném komentáři byl přesunut nebo odstraněn, takže komentář nejde uložit. Tady je tvůj text:',
+    'comment.lostCopy':           'Zkopírovat text',
+    'comment.lostDiscard':        'Zahodit',
+    'comment.lostCopied':         'Komentář zkopírován',
+    'comment.lostCopyFailed':     'Kopírování se nepovedlo - označ text a zkopíruj ho',
     'comment.fmtToggle':          'Formátování',
     'comment.fmtBold':            'Tučně',
     'comment.fmtItalic':          'Kurzíva',
@@ -27541,7 +27570,7 @@ function persistCommentDraft() {
   const id = commentTargetId;
   if (!id) return;
   const node = commentRecord();
-  if (!node) return;
+  if (!node) { closeLostComment(); return; }
   // Only the user's own edits are written. A dialog nobody typed in must never
   // write - sync may have stored a newer version since it opened, and writing
   // the text on screen back would stamp the stale copy newer and win the merge.
@@ -27697,14 +27726,52 @@ function isCommentSessionDirty() {
   return commentTyped || !!(commentEditor && commentEditor.dirty);
 }
 
+// The task under the open comment is gone: undo took its move back, or a sync
+// removed it. There is nothing left to save to, so the dialog closes and says
+// so instead of taking text it would drop. What the user wrote is handed back
+// to copy. Every path ends here: a merge or undo through refreshOpenComment(),
+// anything else at the next save.
+function closeLostComment() {
+  const draft = isCommentSessionDirty() ? getCommentText() : '';
+  commentTargetId = null; // first: closing saves the draft, and nothing can take it
+  closeCommentDialog();
+  if (draft) offerLostCommentText(draft);
+  else showToast(t('comment.lost'));
+}
+
+function offerLostCommentText(draft) {
+  const copyFailed = () => {
+    showToast(t('comment.lostCopyFailed'));
+    offerLostCommentText(draft); // still on screen, to be selected by hand
+  };
+  showAppConfirm({
+    title: t('comment.lost'),
+    renderBody: el => {
+      const note = document.createElement('div');
+      note.textContent = t('comment.lostBody');
+      const text = document.createElement('div');
+      text.className = 'comment-lost-text';
+      text.textContent = draft;
+      el.append(note, text);
+    },
+    okLabel: t('comment.lostCopy'),
+    cancelLabel: t('comment.lostDiscard'),
+    onConfirm: () => {
+      if (!navigator.clipboard?.writeText) { copyFailed(); return; }
+      navigator.clipboard.writeText(draft).then(() => showToast(t('comment.lostCopied')), copyFailed);
+    },
+  });
+}
+
 // An open comment nobody has typed in follows the stored one: when a newer
 // version arrives - synced from another device or another tab - the text on
 // screen becomes it. Once the user has changed anything in this session,
 // their text stands, and the newer save wins as for any other edit.
 function refreshOpenComment() {
-  if (!commentTargetId || isCommentSessionDirty()) return;
+  if (!commentTargetId) return;
   const node = commentRecord();
-  if (!node) return;
+  if (!node) { closeLostComment(); return; }
+  if (isCommentSessionDirty()) return;
   const stored = node.comments || '';
   if (stored === commentBaseline) return;
   commentBaseline = stored;

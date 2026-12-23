@@ -13,7 +13,7 @@ import {
   buildCommentSchema, commentTextToDoc, commentDocToText, commentTextSlice, isTypingTarget,
   toggleCommentCheck, commentEnterCommand, commentLiftAtStart, commentToggleAtCaret, commentInputRuleList,
   commentBlockToggle, commentToolbarState, shouldPrefetchCommentEditor, commentEditorText, commentViewportBox, shouldPinPanelCaption,
-  takeSnapshot, refreshOpenComment, cssFontSizeInPt,
+  takeSnapshot, undo, refreshOpenComment, cssFontSizeInPt,
 } from './setup.js';
 
 // The real packages, injected exactly as the page injects the bundle's namespace.
@@ -222,6 +222,24 @@ describe('comment dialog on a schedule entry (Later row)', () => {
     closeCommentDialog();
     expect(theEntry()._ts).toBe(5);
     expect(theEntry().comments).toBe('keep');
+  });
+
+  it('closes when a sync removes the entry, and hands the typed text back', () => {
+    const real = sandboxGlobal.showAppConfirm;
+    let asked = 0;
+    sandboxGlobal.showAppConfirm = () => { asked++; };
+    try {
+      seedEntry({ comments: 'note' });
+      openEntryCommentDialog('s1', '2027-03-01').catch(() => {});
+      doc.getElementById('comment-textarea').value = 'note edited';
+      _state.setCommentTyped(true);
+      _state.setSchedule({ entries: [], tombstones: ['s1'], crdtVersion: 1 });
+      refreshOpenComment();
+      expect(doc.getElementById('comment-panel').classList.contains('visible')).toBe(false);
+      expect(asked).toBe(1);
+    } finally {
+      sandboxGlobal.showAppConfirm = real;
+    }
   });
 
   it('does not open for an entry that is gone', () => {
@@ -699,6 +717,93 @@ describe('comment open on two devices', () => {
     ta().value = 'old';
     closeCommentDialog();
     expect(findNode('a1')._ts).toBe(5);
+  });
+});
+
+describe('the task under an open comment goes away', () => {
+  const doc = sandboxGlobal.document;
+  const ta = () => doc.getElementById('comment-textarea');
+  const isOpen = () => doc.getElementById('comment-panel').classList.contains('visible');
+  const real = { confirm: sandboxGlobal.showAppConfirm };
+  let asked;
+
+  const tree = () => _state.set({ nodes: [
+    { id: 'work', type: 'branch', branch: 'work', label: 'Work', children: ['a1'], side: 'left', _ts: 0 },
+    { id: 'a1', type: 'activity', branch: 'work', parent: 'work', label: 'Task', children: [], comments: 'old', _ts: 5 },
+  ], tombstones: [] });
+  const removeTask = () => _state.set({ nodes: [
+    { id: 'work', type: 'branch', branch: 'work', label: 'Work', children: [], side: 'left', _ts: 0 },
+  ], tombstones: ['a1'] });
+  const type = (text) => { ta().value = text; _state.setCommentTyped(true); };
+  const shownText = () => {
+    const kids = [];
+    asked[0].renderBody({ append: (...els) => kids.push(...els) });
+    return kids.filter(k => k.className === 'comment-lost-text').map(k => k.textContent);
+  };
+
+  beforeEach(() => {
+    asked = [];
+    sandboxGlobal.showAppConfirm = (opts) => { asked.push(opts); };
+    tree();
+    openCommentDialog('a1').catch(() => {});
+  });
+  afterEach(() => {
+    closeCommentDialog();
+    sandboxGlobal.showAppConfirm = real.confirm;
+  });
+
+  it('a merge that removes it closes the dialog and hands the typed text back', () => {
+    type('my words');
+    removeTask();
+    refreshOpenComment();
+    expect(isOpen()).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(shownText()).toEqual(['my words']);
+  });
+
+  it('with nothing typed it closes without a question', () => {
+    removeTask();
+    refreshOpenComment();
+    expect(isOpen()).toBe(false);
+    expect(asked).toHaveLength(0);
+  });
+
+  it('a save that finds no task never drops the text silently', () => {
+    type('my words');
+    removeTask();
+    persistCommentDraft();
+    expect(isOpen()).toBe(false);
+    expect(shownText()).toEqual(['my words']);
+  });
+
+  it('closing the dialog asks once, not in a loop', () => {
+    type('my words');
+    removeTask();
+    closeCommentDialog();
+    expect(isOpen()).toBe(false);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('a task that is still there keeps its dialog and its draft', () => {
+    type('my words');
+    refreshOpenComment();
+    expect(isOpen()).toBe(true);
+    expect(asked).toHaveLength(0);
+    closeCommentDialog();
+    expect(findNode('a1').comments).toBe('my words');
+  });
+
+  it('undo of a change that created the task closes its open comment', async () => {
+    closeCommentDialog();
+    removeTask();
+    takeSnapshot();
+    tree();
+    openCommentDialog('a1').catch(() => {});
+    type('my words');
+    await undo();
+    expect(findNode('a1')).toBeFalsy();
+    expect(isOpen()).toBe(false);
+    expect(shownText()).toEqual(['my words']);
   });
 });
 
