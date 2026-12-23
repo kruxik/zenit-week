@@ -67,7 +67,7 @@ A "touched" node = any of the above. Color/theme/zoom/pan changes are **not** to
 Removes only nodes still carrying `_demo: true`, preserving everything the user touched or created.
 
 ### 5a. Manual action
-- A permanent entry in the Help panel labeled e.g. **"Clear example tasks"** (plus the transient banner button in §5b).
+- An entry in Settings → Data, shown while untouched examples remain, labeled **"Clear example tasks"** (plus the transient banner button in §5b).
 - Routes through `showAppConfirm({ title, body, okLabel, danger:true, onConfirm })` (no native dialogs).
 - On confirm: `takeSnapshot()` (so it's undoable), then `tombstoneNodes()` + remove all nodes where `_demo === true` (and their now-empty branch? - **no**: keep branches; a branch the user kept tasks under stays, an all-demo branch's children vanish but the branch remains, matching "keep structure they saw"). Then `rebuildNodeMap()`, `saveWeek()`, `render()`.
 - After cleanup, set `zenit-week-onboarded` already true; nothing re-seeds.
@@ -75,11 +75,14 @@ Removes only nodes still carrying `_demo: true`, preserving everything the user 
 ### 5b. Gentle auto-nudge - recommended default
 - **Trigger:** the first boot/interaction where **both**: (a) the user has touched-or-created **≥ 7** nodes (count of non-`_demo` nodes minus the seed's original branch count, i.e. real user nodes ≥ 7, `PLAYGROUND_NUDGE_THRESHOLD`), **and** (b) **≥ 1** `_demo` node still remains.
 - **Form:** a non-blocking, dismissible inline banner/toast: *"Done exploring? Clear the example tasks and keep your own."* with a **Clear** button (runs 5a) and a **Dismiss**.
-- **Frequency:** show **once**. On dismiss or action, set `zenit-week-playground-nudged = true` in `misc`; never nudge again.
+- **Frequency:** show **once**. On dismiss or action, set `zenit-week-playground-nudged = true` in `misc`; never nudge again - unless the playground is restarted (§5d), which asks once more.
 - Rationale for 7 (raised from the original 3): late enough that the user has started a real week, early enough to fire in the first real session.
 
 ## 5c. The Vision
-The first time the Vision opens while the week still holds untouched examples, `seedVisionFromWeek` adds the example intentions from `vision.nodes` in the seed file under the Vision copies of the week's branches, flagged `_demo` (kept on Vision intentions only, never on Vision branches). The Help entry and its confirm act on the record in view, so on the Vision they read "Clear example intentions" and clear only the Vision's examples; each record has its own undo. Untouched Vision examples are relabelled on a language switch, matched by their label in either language. The nudge banner stays week-only.
+The first time the Vision opens while the week still holds untouched examples, `seedVisionFromWeek` adds the example intentions from `vision.nodes` in the seed file under the Vision copies of the week's branches, flagged `_demo` (kept on Vision intentions only, never on Vision branches). The Settings → Data entry and its confirm act on the record in view, so on the Vision they read "Clear example intentions" and clear only the Vision's examples; each record has its own undo. Untouched Vision examples are relabelled on a language switch, matched by their label in either language. The nudge banner stays week-only.
+
+## 5d. Restarting the playground
+Settings → Data → Playground (and Clear the Week → Playground) refills the open week with the seed under fresh ids. `_demo` then holds the **seed id** instead of `true`: untouched nodes stay clearable and follow a language switch, while a merge strips only `_demo === true`, so a playground the user asked for is never dropped against a week of real tasks. The nudge is owed once more through the device-local `zenit-week-playground-nudge-owed`.
 
 ## 6. i18n
 All new strings (`#playground` is not user-visible) added to both `TRANSLATIONS.en` and `TRANSLATIONS.cs` via `t(key)`:

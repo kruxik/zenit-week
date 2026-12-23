@@ -247,7 +247,7 @@ describe('Settings dialog markup', () => {
   const CONTROLS = {
     general: ['zoom-track', 'lang-select', 'theme-select', 'autolayout-toggle', 'tips-toggle', 'tips-replay-btn'],
     ai: ['bridge-toggle', 'bridge-status', 'bridge-agents', 'bridge-guide', 'bridge-unpair-btn'],
-    data: ['import-data-btn', 'export-data-btn', 'import-file-input', 'import-error'],
+    data: ['import-data-btn', 'export-data-btn', 'import-file-input', 'import-error', 'restart-playground-btn', 'data-example-section', 'clear-example-btn'],
     dev: ['dev-probe-btn', 'dev-reset-btn'],
   };
 

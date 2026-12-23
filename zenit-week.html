@@ -12,7 +12,7 @@
                'sha256-KCffmTZfo+rnm7rs2EGzkYcxOqr4eM/JAp8f5EB8gFQ='
                'sha256-uT1szuAd354E6/s1cPPPiT97a3EBW57kQjsc6PLnfGs='
                'sha256-RwDKgH1ESl3yjE+lsgWX+e8cM77gyZnhdyjTq/YGgHk='
-               'sha256-/urEPMfuoI4w41AbZvBl6dI/idvEzclCiGv8UaZXGMo=';
+               'sha256-VuNtYDgUTAhvbTlArWWbhrvlkggf+ZiOnMehJFJlFl0=';
   connect-src  'self' https://www.googleapis.com ws://127.0.0.1:* ws://localhost:*;
   worker-src   'self';
   img-src      'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com;
@@ -5174,7 +5174,7 @@ function isProductionHost(hostname) {
   </div>
   <div class="dialog-body">
     <div id="playground-nudge-text" data-i18n="onboarding.nudge">Clear the example tasks and keep just your own.
-Or remove them later in Settings → Help.</div>
+Or remove them later in Settings → Data.</div>
     <div id="playground-nudge-actions" class="dialog-actions">
       <button type="button" class="btn" id="playground-nudge-dismiss" data-i18n="onboarding.nudgeDismiss">Keep exploring</button>
       <button type="button" class="btn danger" id="playground-nudge-clear" data-i18n="onboarding.clearExample">Clear example tasks</button>
@@ -5696,6 +5696,35 @@ Or remove them later in Settings → Help.</div>
         <input type="file" id="import-file-input" accept=".json" style="display:none;">
         <div id="import-error" style="display:none;font-size:11px;color:var(--accent-danger);padding:2px 2px 0;" data-i18n="settings.importError">Invalid file - could not import.</div>
       </div>
+      <!-- Always here, whatever the week holds: refills it with the examples. -->
+      <div class="settings-section" id="data-playground-section">
+        <div class="settings-separator"></div>
+        <div class="settings-block">
+          <div class="settings-row">
+            <span class="settings-badge settings-badge-app settings-badge-warn" aria-hidden="true"><svg class="icon"><use href="#icon-repeat"/></svg></span>
+            <div class="settings-identity">
+              <div class="settings-name" data-i18n="settings.playgroundTitle">Playground</div>
+              <div class="settings-sub" data-i18n="settings.playgroundSub">Replaces the tasks of the open week with example ones</div>
+            </div>
+          </div>
+          <button type="button" class="btn danger" id="restart-playground-btn" data-i18n="settings.playgroundRestart">Restart</button>
+        </div>
+      </div>
+      <!-- Only while the record in view still holds untouched examples:
+           refreshExampleSection shows it and words it for a week or the Vision. -->
+      <div class="settings-section" id="data-example-section" hidden>
+        <div class="settings-separator"></div>
+        <div class="settings-block">
+          <div class="settings-row">
+            <span class="settings-badge settings-badge-app settings-badge-danger" aria-hidden="true"><svg class="icon"><use href="#icon-trash"/></svg></span>
+            <div class="settings-identity">
+              <div class="settings-name" data-i18n="onboarding.clearTitle">Example week</div>
+              <div class="settings-sub" data-i18n="onboarding.clearHelpBody">This week was started from an example. Edit anything to make it yours - then clear what's left.</div>
+            </div>
+          </div>
+          <button type="button" class="btn danger" id="clear-example-btn" data-i18n="onboarding.clearExample">Clear example tasks</button>
+        </div>
+      </div>
     </div>
     <div class="settings-pane" id="settings-pane-dev" role="tabpanel" aria-labelledby="settings-tab-dev" hidden>
       <!-- What this is, where it runs, then one block per tool. Host and
@@ -5789,14 +5818,6 @@ Or remove them later in Settings → Help.</div>
   </div>
 
   <div id="help-content" class="app-panel-content">
-      <div class="help-section" id="help-onboarding-section" hidden>
-        <div class="help-section-title" data-i18n="onboarding.clearTitle">Example week</div>
-        <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary); margin-bottom: 10px;">
-          <span data-i18n="onboarding.clearHelpBody">This week was started from an example. Edit anything to make it yours - then clear what's left.</span>
-        </div>
-        <button type="button" class="btn danger" id="help-clear-example" data-i18n="onboarding.clearExample">Clear example tasks</button>
-      </div>
-
       <div class="help-section">
         <div class="help-section-title" data-i18n="help.aboutTitle">What it solves</div>
         <div class="help-row" style="display:block; font-size: 13px; line-height: 1.5; color: var(--text-secondary);">
@@ -8294,8 +8315,8 @@ function saveMapRecord() {
 // The first areas of a vision: one branch per branch of the week in view, same
 // label and side, a copy of its palette under a new id (V4). While that week
 // still holds untouched playground examples, the areas get example intentions
-// too (PLAYGROUND_SEED.vision), flagged `_demo` like the week's, so the Help
-// entry clears them the same way. Pure apart from genId - it returns the record
+// too (PLAYGROUND_SEED.vision), flagged `_demo` like the week's, so the
+// Settings > Data entry clears them the same way. Pure apart from genId - it returns the record
 // and which week branch each new branch copies its colour from.
 function seedVisionFromWeek(week) {
   const record = emptyVision();
@@ -10163,6 +10184,10 @@ const ONBOARDED_KEY   = 'zenit-week-onboarded';
 const NUDGED_KEY      = 'zenit-week-playground-nudged';
 // The Vision's example intentions get a nudge of their own, answered apart.
 const VISION_NUDGED_KEY = 'zenit-week-vision-nudged';
+// A restarted playground asks once more, whatever was answered before. Kept on
+// this device and out of the synced state: there "nudged" only ever turns on, so
+// clearing it would be undone by the next sync.
+const REFILL_NUDGE_KEY = 'zenit-week-playground-nudge-owed';
 const TIPS_ON_KEY     = 'zenit-week-tips-enabled';
 const TIPS_SEEN_KEY   = 'zenit-week-tips-seen';
 const MAX_TIPS_SEEN   = 200;   // cap on a synced blob we didn't write ourselves
@@ -12121,9 +12146,12 @@ function _weekContentSig(d) {
 // ─── TASK-13: Conflict resolution - last-write-wins per week ─────────────────
 // CRDT merge: LWW per node by _ts, union tombstones, rebuild tree integrity.
 // True when a week holds something the user actually made: a task that is not
-// onboarding scaffolding. Branches don't count - every week has those.
+// onboarding scaffolding. Branches don't count - every week has those. Only
+// `_demo === true`, the first-run seed nobody asked for, is scaffolding: a
+// playground the user restarted carries the seed id there instead (clearWeek)
+// and merges like any other content.
 function hasRealTasks(data) {
-  return (data.nodes || []).some(n => n.type !== 'branch' && !n._demo);
+  return (data.nodes || []).some(n => n.type !== 'branch' && n._demo !== true);
 }
 
 // Drops onboarding scaffolding from `data` that `other` has never heard of.
@@ -12145,18 +12173,18 @@ function stripDemoScaffolding(data, other) {
   const byId = new Map(nodes.map(n => [n.id, n]));
   const subtreeAllDemo = (id) => {
     const n = byId.get(id);
-    if (!n || n.type === 'branch' || !n._demo) return false;
+    if (!n || n.type === 'branch' || n._demo !== true) return false;
     return (n.children || []).every(subtreeAllDemo);
   };
 
   const drop = new Set();
   nodes.forEach(n => {
-    if (n.type !== 'branch' && n._demo && !known.has(n.id) && subtreeAllDemo(n.id)) drop.add(n.id);
+    if (n.type !== 'branch' && n._demo === true && !known.has(n.id) && subtreeAllDemo(n.id)) drop.add(n.id);
   });
   // A seeded branch whose every example task just went is scaffolding too - that
   // is the empty branch that used to survive an import and come back on sync.
   nodes.forEach(n => {
-    if (n.type === 'branch' && n._demo && !known.has(n.id)
+    if (n.type === 'branch' && n._demo === true && !known.has(n.id)
         && (n.children || []).every(id => drop.has(id) || !byId.has(id))) {
       drop.add(n.id);
     }
@@ -14412,6 +14440,11 @@ const TRANSLATIONS = {
     'settings.dataWhereLocal':    'Your weeks are stored only in this browser - keep a backup.',
     'settings.dataWeeks':         'Weeks',
     'settings.dataFirstWeek':     'First week',
+    'settings.playgroundTitle': 'Playground',
+    'settings.playgroundSub': 'Replaces the tasks of the open week with example ones',
+    'settings.playgroundRestart': 'Restart',
+    'settings.playgroundConfirmTitle': 'Restart the playground?',
+    'settings.playgroundConfirmBody': 'This removes all tasks from week {week} and fills it with the example tasks. Your other weeks stay as they are. You can undo this.',
     'settings.backupCaption':     'Backup',
     'settings.exportTitle':       'Download a backup',
     'settings.exportSub':         'Every week and setting in one file.',
@@ -14821,9 +14854,9 @@ const TRANSLATIONS = {
     'onboarding.clearConfirmBody':  'This removes the remaining example tasks you haven’t touched. Anything you edited or added stays. You can undo this.',
     'onboarding.clearConfirmOk':  'Clear',
     'onboarding.nudgeCaption':    'Done exploring?',
-    'onboarding.nudge':           'Clear the example tasks and keep just your own.\nOr remove them later in Settings → Help.',
+    'onboarding.nudge':           'Clear the example tasks and keep just your own.\nOr remove them later in Settings → Data.',
     'onboarding.nudgeDismiss':    'Keep exploring',
-    'onboarding.nudgeVision':     'Clear the example intentions and keep just your own.\nOr remove them later in Settings → Help.',
+    'onboarding.nudgeVision':     'Clear the example intentions and keep just your own.\nOr remove them later in Settings → Data.',
     'onboarding.clearTitleVision':        'Example Vision',
     'onboarding.clearHelpBodyVision':     "This Vision was started with examples. Edit anything to make it yours - then clear what's left.",
     'onboarding.clearExampleVision':      'Clear example intentions',
@@ -15049,6 +15082,11 @@ const TRANSLATIONS = {
     'settings.dataWhereLocal':    'Tvoje týdny jsou uložené jen v tomto prohlížeči - měj zálohu.',
     'settings.dataWeeks':         'Týdny',
     'settings.dataFirstWeek':     'První týden',
+    'settings.playgroundTitle': 'Hřiště',
+    'settings.playgroundSub': 'Nahradí úkoly otevřeného týdne ukázkovými',
+    'settings.playgroundRestart': 'Restartovat',
+    'settings.playgroundConfirmTitle': 'Restartovat hřiště?',
+    'settings.playgroundConfirmBody': 'Odebere všechny úkoly z týdne {week} a naplní ho ukázkovými. Ostatní týdny zůstanou beze změny. Akci lze vrátit zpět.',
     'settings.backupCaption':     'Záloha',
     'settings.exportTitle':       'Stáhnout zálohu',
     'settings.exportSub':         'Všechny týdny a nastavení v jednom souboru.',
@@ -15458,9 +15496,9 @@ const TRANSLATIONS = {
     'onboarding.clearConfirmBody':  'Odebere zbývající ukázkové úkoly, na které nikdo nesáhl. Co je upravené nebo přidané, zůstane. Akci lze vrátit zpět.',
     'onboarding.clearConfirmOk':  'Smazat',
     'onboarding.nudgeCaption':    'Hotovo s prozkoumáváním?',
-    'onboarding.nudge':           'Smaž ukázkové úkoly a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Nápověda.',
+    'onboarding.nudge':           'Smaž ukázkové úkoly a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Data.',
     'onboarding.nudgeDismiss':    'Zkoumat dál',
-    'onboarding.nudgeVision':     'Smaž ukázkové záměry a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Nápověda.',
+    'onboarding.nudgeVision':     'Smaž ukázkové záměry a nech si jen ty své.\nNebo si je odstraň později v Nastavení → Data.',
     'onboarding.clearTitleVision':        'Ukázková vize',
     'onboarding.clearHelpBodyVision':     'Tahle vize začala s ukázkami. Cokoli uprav, ať je tvoje - a pak zbytek smaž.',
     'onboarding.clearExampleVision':      'Smazat ukázkové záměry',
@@ -26229,9 +26267,10 @@ function weekActionClearWeek() {
 // Removes every task of the current week, keeping its branches. With
 // `withPlayground` the week is refilled with the playground seed. Its nodes get
 // fresh ids, so a tombstone left by an earlier clear can never swallow them, and
-// they are not `_demo` - the user asked for them, so no merge strips them as
-// scaffolding. A seed branch the week already has is reused, label and color
-// included.
+// their `_demo` holds the seed id they came from instead of `true`: untouched they
+// can still be cleared and relabelled as examples, but the user asked for them,
+// so no merge strips them as scaffolding. The cleanup nudge is owed again. A seed branch the week already has is reused, label and color
+// included, so refilling again and again never adds a second copy.
 async function clearWeek(withPlayground) {
   // Week-only: the Vision has no week to clear. Refused here, at the function, so the
   // menu, the keyboard and the bridge all meet the same wall - no snapshot, no toast.
@@ -26245,17 +26284,40 @@ async function clearWeek(withPlayground) {
   weekData.nodes.forEach(n => { n.children = []; });
   if (withPlayground) {
     const idMap = new Map();
+    const kept = new Set();
+    const spare = new Set();
     (PLAYGROUND_SEED.week.nodes || []).forEach(n => {
-      const kept = n.type === 'branch' && findNode(n.id);
-      idMap.set(n.id, kept ? n.id : genId());
+      let id = null;
+      if (n.type === 'branch') {
+        if (findNode(n.id)) id = n.id;
+        else {
+          // An earlier refill brought this branch under a fresh id: its label,
+          // in either language, is the link back. Further copies are leftovers
+          // of refills that did not look, all empty by now.
+          const copies = weekData.nodes.filter(b => b.type === 'branch'
+            && (b.label === n.label || b.label === n.labelCs));
+          id = copies[0]?.id ?? null;
+          copies.slice(1).forEach(b => spare.add(b.id));
+        }
+        if (id) kept.add(n.id);
+      }
+      idMap.set(n.id, id || genId());
     });
+    if (spare.size) {
+      tombstoneNodes([...spare]);
+      weekData.nodes = weekData.nodes.filter(n => !spare.has(n.id));
+      rebuildNodeMap();
+    }
     const idFor = (id) => idMap.get(id) || id;
+    const seedIdOf = new Map([...idMap].map(([seedId, id]) => [id, seedId]));
     playgroundSeedNodes(Date.now(), idFor).forEach(n => {
+      n._demo = seedIdOf.get(n.id);
       const existing = n.type === 'branch' && findNode(n.id);
       if (existing) existing.children = n.children;
       else weekData.nodes.push(n);
     });
-    await applyPlaygroundColors(idFor, (b) => idMap.get(b) === b);
+    await applyPlaygroundColors(idFor, (b) => kept.has(b));
+    owePlaygroundNudge();
   }
   rebuildNodeMap();
   await saveMapRecord();
@@ -26263,6 +26325,23 @@ async function clearWeek(withPlayground) {
   renderIfVisible();
   if (currentView === 'agenda') renderAgenda();
 }
+
+// Settings > Data: the same refill, offered whatever the week holds. From the
+// Vision it goes to the week first, so the result is on screen and undoable.
+function restartPlayground() {
+  showAppConfirm({
+    title: t('settings.playgroundConfirmTitle'),
+    body: t('settings.playgroundConfirmBody', { week: parseWeekKey(currentWeekKey).week }),
+    okLabel: t('settings.playgroundRestart'),
+    danger: true,
+    onConfirm: async () => {
+      closeSettings();
+      if (isVisionInView()) await switchView('mindmap');
+      await clearWeek(true);
+    },
+  });
+}
+document.getElementById('restart-playground-btn').addEventListener('click', restartPlayground);
 
 document.getElementById('ctx-clear-week').addEventListener('click', () => {
   hideContextMenu();
@@ -29324,13 +29403,6 @@ function isHelpOpen() {
 }
 
 function openHelp() {
-  // Show the "Clear example tasks" entry only while untouched seed tasks remain.
-  const onboardingSection = document.getElementById('help-onboarding-section');
-  if (onboardingSection) {
-    onboardingSection.hidden = !hasDemoActivityNodes();
-    onboardingSection.querySelectorAll('[data-i18n]')
-      .forEach(el => { el.textContent = t(recordKey(el.dataset.i18n)); });
-  }
   document.getElementById('help-overlay').classList.add('visible');
   document.getElementById('help-panel').classList.add('visible');
   resetPanelCaption(document.getElementById('help-panel'), document.getElementById('help-content'));
@@ -32038,6 +32110,7 @@ function resetSettingsHeight() {
 // time the tab is shown - a sign-in, a new week or a language switch since the
 // last look must show.
 async function refreshDataSummary() {
+  refreshExampleSection();
   const drive = !!googleUserEmail;
   const section = document.getElementById('data-section');
   if (section) section.dataset.state = drive ? 'drive' : 'local';
@@ -32051,6 +32124,16 @@ async function refreshDataSummary() {
   if (count) count.textContent = String(weeks.length);
   const first = document.getElementById('data-first-week');
   if (first) first.textContent = weeks.length ? `${weeks[0].week} / ${weeks[0].year}` : '-';
+}
+
+// The Data tab's "Clear example tasks" entry, shown only while untouched
+// examples remain in the record in view.
+function refreshExampleSection() {
+  const section = document.getElementById('data-example-section');
+  if (!section) return;
+  section.hidden = !hasDemoActivityNodes();
+  section.querySelectorAll('[data-i18n]')
+    .forEach(el => { el.textContent = t(recordKey(el.dataset.i18n)); });
 }
 
 function openSettings() {
@@ -35223,7 +35306,7 @@ function relabelDemoNodes() {
   const vision = isVisionInView();
   weekData.nodes.forEach(n => {
     if (!n._demo) return;
-    const seed = vision ? visionSeedByLabel(n.label) : seedNodeById(n.id);
+    const seed = vision ? visionSeedByLabel(n.label) : seedNodeById(typeof n._demo === 'string' ? n._demo : n.id);
     if (!seed) return;
     const label = seedLabel(seed);
     const comments = seed.comments ? seedComments(seed) : n.comments;
@@ -35237,11 +35320,12 @@ function relabelDemoNodes() {
   return changed;
 }
 
-// True when the current week still holds untouched example (seed) tasks -
-// i.e. non-branch nodes that retain the _demo flag. Drives the Help cleanup
-// entry's visibility and the auto-nudge (S4). Branches are never counted.
+// True when "Clear example tasks" would remove something: an example whose whole
+// subtree is untouched. An example kept for the user's work below it does not
+// count, or the Settings > Data entry and the nudge (S4) would offer a clear
+// that does nothing.
 function hasDemoActivityNodes() {
-  return (weekData.nodes || []).some(n => n._demo && n.type !== 'branch');
+  return (weekData.nodes || []).some(n => _subtreeAllDemo(n.id));
 }
 
 // True when n and its entire subtree are untouched demo nodes (no branch, no
@@ -35259,7 +35343,7 @@ function _subtreeAllDemo(id) {
 function clearExampleTasks() {
   const removed = new Set();
   (weekData.nodes || []).forEach(n => {
-    if (n.type !== 'branch' && n._demo && _subtreeAllDemo(n.id)) removed.add(n.id);
+    if (_subtreeAllDemo(n.id)) removed.add(n.id);
   });
   if (removed.size === 0) return 0;
 
@@ -35279,6 +35363,14 @@ function clearExampleTasks() {
 // ─── Onboarding nudge ────────────────────────────────────────────────────────
 let _playgroundNudgeDone = false;   // persisted: user dismissed or cleared
 let _playgroundNudgeShown = false;  // already surfaced this session
+let _playgroundNudgeOwed = false;   // persisted: playground restarted, not answered since
+
+function owePlaygroundNudge() {
+  _playgroundNudgeOwed = true;
+  _playgroundNudgeShown = false;
+  writeBoolPref(REFILL_NUDGE_KEY, true);
+}
+
 // The same pair for the Vision, which asks about its own examples once.
 let _visionNudgeDone = false;
 let _visionNudgeShown = false;
@@ -35308,10 +35400,11 @@ const PLAYGROUND_NUDGE_THRESHOLD = 7;
 
 // Show the nudge once the user has clearly started their own record (enough of
 // their own saved tasks or intentions) while untouched examples still remain -
-// once only, for the week and for the Vision each.
+// once only, for the week and for the Vision each, and once more after the
+// playground is restarted.
 function shouldShowPlaygroundNudge() {
   const vision = isVisionInView();
-  return !(vision ? _visionNudgeDone : _playgroundNudgeDone)
+  return !(vision ? _visionNudgeDone : _playgroundNudgeDone && !_playgroundNudgeOwed)
       && !(vision ? _visionNudgeShown : _playgroundNudgeShown)
       && hasDemoActivityNodes()
       && playgroundUserNodeCount() >= PLAYGROUND_NUDGE_THRESHOLD
@@ -35336,6 +35429,8 @@ function dismissPlaygroundNudge(persist) {
     } else {
       _playgroundNudgeDone = true;
       writeBoolPref(NUDGED_KEY, true);
+      _playgroundNudgeOwed = false;
+      writeBoolPref(REFILL_NUDGE_KEY, false);
     }
     saveBranchColors();
   }
@@ -36728,6 +36823,7 @@ window.addEventListener('load', async () => {
   currentLang = resolveBootLang();
   await maybeSeedPlayground();
   _playgroundNudgeDone = readBoolPref(NUDGED_KEY, false);
+  _playgroundNudgeOwed = readBoolPref(REFILL_NUDGE_KEY, false);
   _visionNudgeDone = readBoolPref(VISION_NUDGED_KEY, false);
   _tipsEnabled = readBoolPref(TIPS_ON_KEY, true);
   _tipsSeen = readTipsSeen();
@@ -36907,7 +37003,7 @@ window.addEventListener('load', async () => {
     });
   }
 
-  const clearExampleBtn = document.getElementById('help-clear-example');
+  const clearExampleBtn = document.getElementById('clear-example-btn');
   if (clearExampleBtn) {
     clearExampleBtn.addEventListener('click', () => {
       showAppConfirm({
@@ -36917,8 +37013,7 @@ window.addEventListener('load', async () => {
         danger: true,
         onConfirm: () => {
           clearExampleTasks();
-          const section = document.getElementById('help-onboarding-section');
-          if (section) section.hidden = !hasDemoActivityNodes();
+          refreshExampleSection();
         },
       });
     });
